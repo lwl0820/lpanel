@@ -943,3 +943,29 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 35: 面板登录失败后按 IP 校验图片验证码
+<!-- trellis-session: v=2 fp=e34b87a5bfcd9bbe -->
+
+**Date**: 2026-12-05
+**Task**: 面板登录失败后按 IP 校验图片验证码
+**Branch**: `main`
+
+### Summary
+
+默认入口和自定义入口按 IP 记录登录失败，成功建立会话后解除验证。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `15fe114` | feat: 面板登录失败后按 IP 启用图片验证码 |
+
+### Testing
+
+- [OK] 定向 Go 测试、前端测试和构建通过；经 Nginx 与 Chrome 验证不同 IP、换图、退出与重启。
+
+### Status
+
+[OK] **Completed**
