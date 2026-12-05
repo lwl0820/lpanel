@@ -917,3 +917,29 @@
 ### Status
 
 [OK] **Completed**
+
+
+## Session 34: 面板 HTTPS 按需使用 80 端口
+<!-- trellis-session: v=2 fp=f7743135a2b4f751 -->
+
+**Date**: 2026-12-05
+**Task**: 面板 HTTPS 按需使用 80 端口
+**Branch**: `codex/panel-https-temporary-port-80`
+
+### Summary
+
+面板 HTTPS 使用独立端口，HTTP-01 验证按需复用入口或临时监听。
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a0d060f` | fix: 面板 HTTPS 仅在证书验证时占用 80 端口 |
+
+### Testing
+
+- [OK] 定向 Go 测试和 go vet 通过。隔离虚拟机中通过 Certbot、Pebble 和 Nginx 验证端口释放、旧版配置重启迁移、证书续期、端口冲突以及 IPv6 单栈续期。
+
+### Status
+
+[OK] **Completed**
