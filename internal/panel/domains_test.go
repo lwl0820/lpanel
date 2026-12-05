@@ -183,7 +183,7 @@ func TestNginxHTTP2Config(t *testing.T) {
 				}
 				return nil, nil
 			}
-			if err := a.applyNginxBindings(t.Context(), a.currentConfig(), bindings, ""); err != nil {
+			if err := a.applyNginxBindings(t.Context(), a.currentConfig(), bindings); err != nil {
 				t.Fatal(err)
 			}
 			data, err := os.ReadFile(filepath.Join(a.Config.NginxConfigDir, "lpanel.conf"))
@@ -290,8 +290,8 @@ func TestCertificateEnablesOnlyAfterReload(t *testing.T) {
 		t.Fatal("证书未生效")
 	}
 	data, _ := os.ReadFile(filepath.Join(a.Config.NginxConfigDir, "lpanel.conf"))
-	if !strings.Contains(string(data), "listen 8443 ssl") || !strings.Contains(string(data), "listen 80") {
-		t.Fatal("自定义TLS端口或验证端口缺失")
+	if !strings.Contains(string(data), "listen 8443 ssl") || strings.Contains(string(data), "listen 80") {
+		t.Fatal("启用 HTTPS 后应仅监听面板端口")
 	}
 	a.Command = func(context.Context, string, ...string) ([]byte, error) {
 		return []byte("续期失败"), fmt.Errorf("失败")
@@ -461,6 +461,9 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 			old, _ := os.ReadFile(filepath.Join(a.Config.NginxConfigDir, "lpanel.conf"))
 			previous := a.Config
 			a.NginxProbe = func(_ context.Context, address, host, marker string) error {
+				if strings.Contains(address, "/"+http01Directory+"/") {
+					return nil
+				}
 				if !strings.HasPrefix(address, "https://127.0.0.1:8443/") {
 					t.Errorf("未探测候选HTTPS：%s", address)
 				}

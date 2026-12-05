@@ -58,7 +58,7 @@ Compose config 输出的 published 是字符串，可能缺失或为动态端口
 
 新项目名称直接作为目录名，已有项目升级后仍用 ID 目录。新建时可复用未登记的同名目录。Compose 配置留空时从该目录读取已有配置和环境变量。勾选删除文件时，清理范围为登记的项目目录，包括该目录内的 `compose.yaml`、`.env` 和相对路径挂载数据。Docker 命名卷、镜像及目录外的数据保留。
 
-Nginx 文件为配置目录下 lpanel.conf；每次配置的面板精确路径 /.lpanel/config 返回本次标识。重载后用候选 HTTP/HTTPS 地址、Host/SNI 从本机回读匹配才提交；NginxProbe 是测试可替换的实际运行边界。仅本机探针接受测试 CA，不影响用户访问的证书验证；公开验证文件为 Root/acme-webroot/.well-known/acme-challenge，私钥为 Root/data/acme。申请和续期必须使用同一组 config/work/log 目录。Certbot 仅申请和续期，不自动改写站点。
+Nginx 文件为配置目录下 lpanel.conf；每次配置的面板精确路径 /.lpanel/config 返回本次标识。重载后用候选 HTTP/HTTPS 地址、Host/SNI 从本机回读匹配才提交；NginxProbe 是测试可替换的实际运行边界。仅本机探针接受测试 CA，不影响用户访问的证书验证；公开验证文件为 Root/acme-webroot/.well-known/acme-challenge，私钥为 Root/data/acme。申请和续期必须使用同一组 config/work/log 目录。面板域名签发和续期先回读 HTTP-01 验证文件。已有入口能提供文件时用 Certbot 的 `--webroot`，否则用 `--standalone` 在实际验证时临时监听。网站、项目和程序续期显式使用各自共享的 webroot，即使该证书此前用于面板也能续期。
 
 启动时通过 `runUpgradeActions` 执行目标版本所需的配套操作。已有的 `lpanel.conf` 必须带 LPanel 管理首行，第二行的模板修订号与当前生成规则不一致时，才按已保存的绑定重新生成。正常重启跳过修订号一致的配置，缺少文件或由管理员维护同名文件也跳过。修改受管理的 Nginx 模板时同步调整 `nginxTemplateRevision`，通过旧版程序和原有绑定验收升级。
 
@@ -76,7 +76,7 @@ Nginx 文件为配置目录下 lpanel.conf；每次配置的面板精确路径 /
 
 安装前通过 `init --help` 核对发行包是否支持用户指定的非空 `--login-path`，失败时可更换发行包重试。省略、显式为空或填 `/` 时沿用旧版初始化参数。安装完成前，默认通过 Nginx 探测 `/api/v1/health`，启用入口时直接探测 Go 回环端口。两种模式都确认返回的 `status` 为 `ok` 且 `version` 与发行标签一致，再经 Nginx 检查实际登录地址返回 HTTP 200。域名入口保留域名和协议并在本机连接，证书失败时检查 HTTP 登录地址。探测连接失败时静默重试，持续失败时退出并提示查看服务日志。 [安装脚本](../../../deploy/install.sh)
 
-入口校验仅影响面板虚拟主机。启用时，面板主监听和浏览器使用的辅助 HTTP 跳转监听都交给 Go 校验路径和会话，HTTP-01 仍由 `/.well-known/acme-challenge/` 直接提供。配置标识 `/.lpanel/config` 的探针从 IPv4 回环端口发起。候选路径沿用 Nginx 配置检查、重载和回读流程，再保存配置。常规模式下 Nginx 返回的面板 `index.html` 带 `Cache-Control: no-cache`，浏览器在稍后启用入口时会重新请求页面。
+入口校验仅影响面板虚拟主机。启用时，面板主监听交给 Go 校验路径和会话。明文模式下的辅助 HTTP 跳转入口同样校验路径和会话。面板使用独立 HTTPS 端口后，仅在签发或续期需要 HTTP-01 验证时临时提供 80 端口验证入口，随后释放该监听。网站、项目和程序继续使用各自配置的 HTTP 入口。配置标识 `/.lpanel/config` 的探针从 IPv4 回环端口发起。候选路径沿用 Nginx 配置检查、重载和回读流程，再保存配置。常规模式下 Nginx 返回的面板 `index.html` 带 `Cache-Control: no-cache`，浏览器在稍后启用入口时会重新请求页面。
 
 卸载处理 `/opt/lpanel/current`、`/opt/lpanel/releases`、三个 LPanel systemd 单元和带 LPanel 管理标记的 `/etc/nginx/conf.d/lpanel.conf`。移除该配置停用面板及其管理的业务域名入口。默认保留项目容器、目录和记录。选中 Compose 清理时，按 SQLite 记录定位目录（升级前的库按 ID 定位），使用 `lpanel-<ID>`、项目目录内的 `compose.yaml` 和 `.env` 执行 `down --remove-orphans`。Docker 清理成功后移除该项目目录（含相对挂载目录）、项目记录及 `bindings.payload` 中同一项目的绑定。保留其他数据库记录、证书、Docker 卷、镜像和目录外的数据。
 

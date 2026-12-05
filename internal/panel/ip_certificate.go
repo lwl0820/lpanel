@@ -263,7 +263,8 @@ func (a *App) completePanelIPOrder(ctx context.Context, client *acme.Client, ip 
 		if err != nil {
 			return nil, time.Time{}, err
 		}
-		path := filepath.Join(a.Root, "acme-webroot", client.HTTP01ChallengePath(challenge.Token))
+		challengePath := client.HTTP01ChallengePath(challenge.Token)
+		path := filepath.Join(a.Root, "acme-webroot", challengePath)
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			return nil, time.Time{}, fmt.Errorf("创建 IP 验证目录失败：%w", err)
 		}
@@ -271,10 +272,13 @@ func (a *App) completePanelIPOrder(ctx context.Context, client *acme.Client, ip 
 			return nil, time.Time{}, fmt.Errorf("写入 IP 验证文件失败：%w", err)
 		}
 		defer os.Remove(path)
-		if _, err := client.Accept(ctx, challenge); err != nil {
-			return nil, time.Time{}, err
-		}
-		if _, err := client.WaitAuthorization(ctx, address); err != nil {
+		if err := a.servePanelIPHTTP01(ctx, ip, challengePath, reply, func() error {
+			if _, err := client.Accept(ctx, challenge); err != nil {
+				return err
+			}
+			_, err := client.WaitAuthorization(ctx, address)
+			return err
+		}); err != nil {
 			return nil, time.Time{}, err
 		}
 	}

@@ -347,14 +347,14 @@ func (a *App) deleteProgramBindingsLocked(ctx context.Context, id string) error 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM bindings WHERE json_extract(payload, '$.kind') = 'program' AND json_extract(payload, '$.resource_id') = ?`, id); err != nil {
 		return err
 	}
-	if err := a.applyNginxBindings(ctx, a.currentConfig(), remaining, ""); err != nil {
+	if err := a.applyNginxBindings(ctx, a.currentConfig(), remaining); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		_ = tx.Rollback()
 		restoreCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		return errors.Join(err, a.applyNginxBindings(restoreCtx, a.currentConfig(), items, ""))
+		return errors.Join(err, a.applyNginxBindings(restoreCtx, a.currentConfig(), items))
 	}
 	return nil
 }
@@ -444,7 +444,7 @@ func (a *App) nginxCapabilities(ctx context.Context) (clientAddr string, http2Mo
 
 const (
 	managedNginxHeader    = "# 本文件由 LPanel 管理\n"
-	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：2\n"
+	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：3\n"
 )
 
 func readManagedNginxConfig(path string) ([]byte, error) {
@@ -461,7 +461,7 @@ func readManagedNginxConfig(path string) ([]byte, error) {
 	return config, nil
 }
 
-func (a *App) renderNginx(items []Binding, marker string, config Config, challengeHost, clientAddr string, http2Mode nginxHTTP2Mode) string {
+func (a *App) renderNginx(items []Binding, marker string, config Config, clientAddr string, http2Mode nginxHTTP2Mode) string {
 	var out strings.Builder
 	out.WriteString(managedNginxHeader + nginxTemplateRevision)
 	out.WriteString(`map $http_upgrade $lpanel_connection_upgrade {
@@ -469,7 +469,7 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, challen
     "" close;
 }
 `)
-	acme := fmt.Sprintf("location ^~ /.well-known/acme-challenge/ { root %q; default_type text/plain; }\n", filepath.Join(a.Root, "acme-webroot"))
+	acme := fmt.Sprintf("location ^~ /%s/ { root %q; default_type text/plain; }\n", http01Directory, filepath.Join(a.Root, "acme-webroot"))
 	proxy := fmt.Sprintf("proxy_pass http://%s; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 1;", config.Listen)
 	panel := Binding{Kind: "panel", Domain: "_"}
 	others := []Binding{}
@@ -493,7 +493,7 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, challen
 		}
 		tls := b.CertificateStatus == "enabled"
 		autoIPv6 := b.Kind == "panel" && b.Domain == "_" && slices.ContainsFunc(serverIPs(), netip.Addr.Is6)
-		if tls || b.Kind == "panel" && port != 80 {
+		if b.Kind != "panel" && tls || b.Kind == "panel" && !tls && port != 80 {
 			destination := strings.ReplaceAll(bindingURL(b, config.PanelPort), "://_:", "://$host:")
 			fmt.Fprintf(&out, "server { listen %s80; ", listenPrefix)
 			if autoIPv6 {
@@ -589,13 +589,6 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, challen
 		}
 		out.WriteString("}\n")
 	}
-	if challengeHost != "" {
-		listen, name := "80", challengeHost
-		if ip, _ := netip.ParseAddr(challengeHost); ip.Is6() {
-			listen, name = "[::]:80", "["+challengeHost+"]"
-		}
-		fmt.Fprintf(&out, "server { listen %s; server_name %s; %s location / { return 404; } }\n", listen, name, acme)
-	}
 	return out.String()
 }
 func (a *App) applyNginx(ctx context.Context) error {
@@ -607,10 +600,10 @@ func (a *App) applyNginxConfig(ctx context.Context, config Config) error {
 	if err != nil {
 		return err
 	}
-	return a.applyNginxBindings(ctx, config, items, "")
+	return a.applyNginxBindings(ctx, config, items)
 }
 
-func (a *App) applyNginxBindings(ctx context.Context, config Config, items []Binding, challengeHost string) error {
+func (a *App) applyNginxBindings(ctx context.Context, config Config, items []Binding) error {
 	if err := os.MkdirAll(filepath.Join(a.Root, "acme-webroot/.well-known/acme-challenge"), 0755); err != nil {
 		return err
 	}
@@ -636,7 +629,7 @@ func (a *App) applyNginxBindings(ctx context.Context, config Config, items []Bin
 		}
 	}
 	clientAddr, http2Mode := a.nginxCapabilities(ctx)
-	if err := os.WriteFile(path, []byte(a.renderNginx(items, marker, config, challengeHost, clientAddr, http2Mode)), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(a.renderNginx(items, marker, config, clientAddr, http2Mode)), 0644); err != nil {
 		return err
 	}
 	restore := func() error {
@@ -733,7 +726,7 @@ func (a *App) RequestCertificateWithAccount(ctx context.Context, id, accountID s
 	if err = a.storeBinding(ctx, b); err != nil {
 		return err
 	}
-	b.ExpiresAt, err = a.issueDomainCertificate(ctx, b.Domain, account)
+	b.ExpiresAt, err = a.issueDomainCertificate(ctx, b, account)
 	if err == nil {
 		b.CertificateStatus = "enabled"
 		b.CertificateAccountID = account.ID
@@ -761,13 +754,23 @@ func (a *App) RequestCertificateWithAccount(ctx context.Context, id, accountID s
 	return nil
 }
 
-func (a *App) issueDomainCertificate(ctx context.Context, domain string, account ACMEAccount) (string, error) {
-	args := []string{"certonly", "--non-interactive", "--agree-tos", "--webroot", "-w", filepath.Join(a.Root, "acme-webroot"), "--cert-name", domain, "-d", domain}
+func (a *App) issueDomainCertificate(ctx context.Context, b Binding, account ACMEAccount) (string, error) {
+	domain := b.Domain
+	auth := []string{"--webroot", "-w", filepath.Join(a.Root, "acme-webroot")}
+	if b.Kind == "panel" {
+		var err error
+		auth, err = a.panelCertbotHTTP01Args(ctx, domain)
+		if err != nil {
+			return "", err
+		}
+	}
+	args := []string{"certonly", "--non-interactive", "--agree-tos", "--cert-name", domain, "-d", domain}
+	args = append(args, auth...)
 	args = append(args, a.certbotDirs(account.ID)...)
 	args = append(args, "--logs-dir", filepath.Join(a.Root, "data/logs/acme", account.ID), "--server", account.server)
 	args = append(args, certbotContact(account.Email)...)
-	if output, err := a.Command(ctx, "certbot", args...); err != nil {
-		return "", fmt.Errorf("%s：%w", strings.TrimSpace(string(output)), err)
+	if err := a.runDomainCertbot(ctx, args); err != nil {
+		return "", err
 	}
 	return a.certificateExpiry(account.ID, domain)
 }
@@ -810,9 +813,19 @@ func (a *App) RenewCertificates(ctx context.Context) error {
 		args = append(args, a.certbotDirs(b.CertificateAccountID)...)
 		args = append(args, "--logs-dir", filepath.Join(a.Root, "data/logs/acme", b.CertificateAccountID),
 			"--deploy-hook", "nginx -t && systemctl reload nginx")
-		output, err := a.Command(ctx, "certbot", args...)
-		if err != nil {
-			failures = append(failures, fmt.Errorf("%s 证书续期失败：%s：%w", b.Domain, strings.TrimSpace(string(output)), err))
+		if b.Kind == "panel" {
+			auth, err := a.panelCertbotHTTP01Args(ctx, b.Domain)
+			if err != nil {
+				failures = append(failures, fmt.Errorf("%s 证书续期失败：%w", b.Domain, err))
+				continue
+			}
+			args = append(args, auth...)
+		} else {
+			// 域名和账户曾用于面板时，旧签发记录可能保存了 standalone。
+			args = append(args, "--webroot", "-w", filepath.Join(a.Root, "acme-webroot"))
+		}
+		if err := a.runDomainCertbot(ctx, args); err != nil {
+			failures = append(failures, fmt.Errorf("%s 证书续期失败：%w", b.Domain, err))
 			continue
 		}
 		expiresAt, err := a.certificateExpiry(b.CertificateAccountID, b.Domain)

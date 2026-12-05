@@ -219,8 +219,10 @@ func TestACMEPanelIPCertificateAndRenewal(t *testing.T) {
 	if err := SaveConfig(root, latest); err != nil {
 		t.Fatal(err)
 	}
-	a.NginxProbe = func(context.Context, string, string, string) error {
-		t.Fatal("续期不应重新生成 Nginx 配置")
+	a.NginxProbe = func(_ context.Context, address, host, marker string) error {
+		if !strings.HasPrefix(address, "http://[::1]:80/"+http01Directory+"/") || host != ip || marker == "" {
+			t.Fatalf("续期应只探测 IPv6 验证入口：%s %s %s", address, host, marker)
+		}
 		return nil
 	}
 	failReload := true

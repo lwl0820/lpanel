@@ -97,7 +97,7 @@ func (a *App) ManageAccess(ctx context.Context, change AccessChange) (address st
 		}
 	}
 
-	var challengeApplied, bindingChanged, configApplied, serviceRestarted bool
+	var bindingChanged, configApplied, serviceRestarted bool
 	defer func() {
 		if err == nil {
 			return
@@ -112,7 +112,7 @@ func (a *App) ManageAccess(ctx context.Context, change AccessChange) (address st
 				restoreErr = a.storeBinding(restoreCtx, old)
 			}
 		}
-		if challengeApplied || configApplied {
+		if configApplied {
 			restoreErr = errors.Join(restoreErr, a.applyNginxConfig(restoreCtx, previous))
 		}
 		if serviceRestarted {
@@ -125,13 +125,6 @@ func (a *App) ManageAccess(ctx context.Context, change AccessChange) (address st
 
 	if candidate.HTTPS {
 		ip, _ := netip.ParseAddr(target.Domain)
-		previousIP, _ := netip.ParseAddr(previous.PanelDomain)
-		if ip.Is6() != previousIP.Is6() {
-			if err = a.applyNginxBindings(ctx, previous, items, target.Domain); err != nil {
-				return "", fmt.Errorf("准备证书验证入口失败：%w", err)
-			}
-			challengeApplied = true
-		}
 		if ip.IsValid() {
 			target, err = a.issuePanelIPCertificate(ctx, target, change.AgreeTOS)
 		} else {
@@ -205,7 +198,7 @@ func (a *App) enableManagedDomainHTTPS(ctx context.Context, b Binding, agreeTOS 
 	if certificate != nil && !now.Before(certificate.NotBefore) && now.Before(certificate.NotAfter) && certificate.VerifyHostname(b.Domain) == nil {
 		b.ExpiresAt = certificate.NotAfter.UTC().Format(time.RFC3339)
 	} else {
-		b.ExpiresAt, err = a.issueDomainCertificate(ctx, b.Domain, account)
+		b.ExpiresAt, err = a.issueDomainCertificate(ctx, b, account)
 		if err != nil {
 			return b, err
 		}

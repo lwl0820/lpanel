@@ -80,7 +80,7 @@ sudo bash deploy/install.sh --repository lwl0820/lpanel \
 
 访问选项可以一起提交。更换地址时会沿用当前的 HTTP 或 HTTPS 设置。启用 HTTPS 后更换到新地址时，面板会先为新地址准备证书。应用访问设置会短暂重启面板，建议在没有部署或升级任务运行时操作。命令会在确认生效后显示新登录地址。
 
-要为公网 IPv4 或 IPv6 开启 HTTPS，可执行以下命令。请将示例中的 IP 替换成服务器的实际地址。面板会向 Let’s Encrypt 申请证书、安装并自动续期。公网必须可以访问服务器的 80 端口和实际面板端口。[HTTP-01 验证说明](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
+要为公网 IPv4 或 IPv6 开启 HTTPS，可执行以下命令。请将示例中的 IP 替换成服务器的实际地址。面板会向 Let’s Encrypt 申请证书、安装并自动续期。请使用实际面板端口访问 HTTPS。首次签发和自动续期验证时，公网须能访问服务器的 80 端口，因此防火墙和云安全组应允许该端口入站。验证结束后，面板释放临时监听。[HTTP-01 验证说明](https://letsencrypt.org/docs/challenge-types/#http-01-challenge)
 
 ```bash
 sudo lpanel manage access --host 203.0.113.10 --https on --agree-tos

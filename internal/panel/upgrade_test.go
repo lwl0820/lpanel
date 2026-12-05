@@ -255,7 +255,7 @@ func TestUpgradeRollbackChecksLoadedProxy(t *testing.T) {
 	a := domainApp(t)
 	config := a.currentConfig()
 	const marker = "0123456789abcdef0123456789abcdef"
-	previous := a.renderNginx([]Binding{{Kind: "panel", Domain: "_"}}, marker, config, "", "$remote_addr", nginxHTTP2Shared)
+	previous := a.renderNginx([]Binding{{Kind: "panel", Domain: "_"}}, marker, config, "$remote_addr", nginxHTTP2Shared)
 	path := filepath.Join(t.TempDir(), "lpanel.conf")
 	if err := os.WriteFile(path, []byte(managedNginxHeader+"server {}\n"), 0644); err != nil {
 		t.Fatal(err)

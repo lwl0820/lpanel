@@ -234,8 +234,8 @@ func TestACMECertificateSwitchAndRenewal(t *testing.T) {
 		}
 		return nil, os.WriteFile(filepath.Join(dir, "fullchain.pem"), certificate, 0600)
 	}
-	a.NginxProbe = func(context.Context, string, string, string) error {
-		if failActivation {
+	a.NginxProbe = func(_ context.Context, address, _, _ string) error {
+		if failActivation && strings.HasSuffix(address, "/.lpanel/config") {
 			return errors.New("测试切换失败")
 		}
 		return nil

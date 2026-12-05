@@ -96,7 +96,8 @@ func run() error {
 			return err
 		}
 		defer app.Close()
-		ctx := context.Background()
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
 		if command == "renew" {
 			return app.RenewCertificates(ctx)
 		}
