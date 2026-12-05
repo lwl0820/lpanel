@@ -11,9 +11,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dchest/captcha"
 )
 
 func TestMain(m *testing.M) {
+	captcha.SetCustomStore(testCaptchaStore)
 	dir, err := filepath.Abs("../../.tmp/tests")
 	if err != nil {
 		panic(err)
@@ -57,7 +60,8 @@ func TestAuthenticationLifecycle(t *testing.T) {
 	if w := call(a, "POST", "/api/v1/auth/login", `{"username":"管理员","password":"wrong"}`, nil); w.Code != 401 {
 		t.Fatalf("错误密码返回 %d", w.Code)
 	}
-	w := call(a, "POST", "/api/v1/auth/login", `{"username":"管理员","password":"test-password"}`, nil)
+	answer := testLoginCaptchaAnswer(t, a, "/api/v1/auth/captcha")
+	w := call(a, "POST", "/api/v1/auth/login", `{"username":"管理员","password":"test-password","captcha":"`+answer+`"}`, nil)
 	if w.Code != 200 {
 		t.Fatalf("登录失败：%s", w.Body.String())
 	}

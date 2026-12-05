@@ -1,4 +1,5 @@
 export interface User { username: string }
+export interface LoginCaptcha { required: boolean; image?: string }
 export interface Operation { id: string; kind: string; status: 'queued' | 'running' | 'success' | 'failed'; log: string; error: string; created_at: string; updated_at: string }
 export class APIError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
@@ -18,6 +19,11 @@ export function request<T>(path: string, options?: RequestInit): Promise<T> {
 }
 export const auth = {
   me: () => request<User>('/auth/me'),
-  login: (username: string, password: string, loginPath?: string) => requestEndpoint<User>(loginPath || '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string, loginPath?: string, captcha?: string) => requestEndpoint<User>(loginPath || '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password, captcha }) }),
+  captcha: (loginPath: string, refresh = false) => {
+    const endpoint = loginPath ? `${loginPath}?captcha=1` : '/api/v1/auth/captcha'
+    const refreshQuery = refresh ? (loginPath ? '&refresh=1' : '?refresh=1') : ''
+    return requestEndpoint<LoginCaptcha>(endpoint + refreshQuery, { cache: 'no-store' })
+  },
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
 }

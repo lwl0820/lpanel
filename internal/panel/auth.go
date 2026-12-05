@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
+	"github.com/dchest/captcha"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -86,18 +88,51 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Captcha  string `json:"captcha"`
 	}
 	if !ReadJSON(w, r, &input) {
 		return
 	}
-	var hash string
-	err := a.DB.QueryRowContext(r.Context(), "SELECT password_hash FROM administrators WHERE username=?", input.Username).Scan(&hash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		WriteError(w, 500, "database_error", "读取账号失败")
+	ip := loginClientIP(r)
+	a.loginCaptchaMu.Lock()
+	var required bool
+	err := a.DB.QueryRowContext(r.Context(), loginCaptchaRequiredSQL, ip.String()).Scan(&required)
+	id := a.loginChallenges[ip]
+	var validCaptcha bool
+	if err == nil && required && id != "" && input.Captcha != "" {
+		validCaptcha = captcha.VerifyString(id, input.Captcha)
+		delete(a.loginChallenges, ip)
+	}
+	a.loginCaptchaMu.Unlock()
+	if err != nil {
+		WriteError(w, 500, "database_error", "读取验证码状态失败")
 		return
 	}
-	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password)) != nil {
+	if required {
+		if id == "" || input.Captcha == "" {
+			WriteError(w, 401, "captcha_required", "请输入验证码")
+			return
+		}
+		if !validCaptcha {
+			WriteError(w, 401, "invalid_captcha", "验证码错误")
+			return
+		}
+	}
+	var hash string
+	err = a.DB.QueryRowContext(r.Context(), "SELECT password_hash FROM administrators WHERE username=?", input.Username).Scan(&hash)
+	if err == nil {
+		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password))
+	}
+	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+		if _, err := a.DB.ExecContext(r.Context(), recordLoginFailureSQL, ip.String()); err != nil {
+			WriteError(w, 500, "database_error", "保存验证码状态失败")
+			return
+		}
 		WriteError(w, 401, "invalid_credentials", "账号或密码错误")
+		return
+	}
+	if err != nil {
+		WriteError(w, 500, "database_error", "读取账号失败")
 		return
 	}
 	raw := make([]byte, 32)
@@ -107,23 +142,61 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := hex.EncodeToString(raw)
 	expires := time.Now().Add(24 * time.Hour)
-	// 账号凭据可能在密码校验期间更新，创建会话时确认凭据仍有效。
-	result, err := a.DB.ExecContext(r.Context(), `INSERT INTO sessions(token,expires_at)
-		SELECT ?,? WHERE EXISTS (SELECT 1 FROM administrators WHERE username=? AND password_hash=?)`,
-		token, expires.Unix(), input.Username, hash)
-	if err != nil {
-		WriteError(w, 500, "session_error", "保存会话失败")
-		return
-	}
-	if count, err := result.RowsAffected(); err != nil {
-		WriteError(w, 500, "session_error", "保存会话失败")
-		return
-	} else if count == 0 {
-		WriteError(w, 401, "invalid_credentials", "账号或密码错误")
+	status, failure := a.saveLoginSession(r.Context(), ip, validCaptcha, input.Username, hash, token, expires)
+	if status != http.StatusOK {
+		WriteError(w, status, failure.Code, failure.Message)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "lpanel_session", Value: token, Path: "/", HttpOnly: true, Secure: a.currentConfig().HTTPS, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: 86400})
 	WriteJSON(w, 200, map[string]string{"username": input.Username})
+}
+
+func (a *App) saveLoginSession(ctx context.Context, ip netip.Addr, validCaptcha bool, username, hash, token string, expires time.Time) (int, APIError) {
+	a.loginCaptchaMu.Lock()
+	defer a.loginCaptchaMu.Unlock()
+
+	sessionError := APIError{"session_error", "保存会话失败"}
+	tx, err := a.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return 500, sessionError
+	}
+	defer tx.Rollback()
+	if !validCaptcha {
+		// 密码校验期间，同一地址的另一个请求可能刚提交错误凭据。
+		var required bool
+		if err := tx.QueryRowContext(ctx, loginCaptchaRequiredSQL, ip.String()).Scan(&required); err != nil {
+			return 500, APIError{"database_error", "读取验证码状态失败"}
+		}
+		if required {
+			return 401, APIError{"captcha_required", "请输入验证码"}
+		}
+	}
+	// 账号凭据可能在密码校验期间更新，创建会话时确认凭据仍有效。
+	result, err := tx.ExecContext(ctx, `INSERT INTO sessions(token,expires_at)
+		SELECT ?,? WHERE EXISTS (SELECT 1 FROM administrators WHERE username=? AND password_hash=?)`,
+		token, expires.Unix(), username, hash)
+	if err != nil {
+		return 500, sessionError
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return 500, sessionError
+	}
+	if count == 0 {
+		if _, err := tx.ExecContext(ctx, recordLoginFailureSQL, ip.String()); err != nil {
+			return 500, APIError{"database_error", "保存验证码状态失败"}
+		}
+	} else if _, err := tx.ExecContext(ctx, "DELETE FROM login_captcha_required WHERE ip=?", ip.String()); err != nil {
+		return 500, APIError{"database_error", "清除验证码状态失败"}
+	}
+	if err := tx.Commit(); err != nil {
+		return 500, sessionError
+	}
+	if count == 0 {
+		return 401, APIError{"invalid_credentials", "账号或密码错误"}
+	}
+	delete(a.loginChallenges, ip)
+	return 200, APIError{}
 }
 func (a *App) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

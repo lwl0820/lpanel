@@ -76,7 +76,7 @@ Nginx 文件为配置目录下 lpanel.conf；每次配置的面板精确路径 /
 
 安装前通过 `init --help` 核对发行包是否支持用户指定的非空 `--login-path`，失败时可更换发行包重试。省略、显式为空或填 `/` 时沿用旧版初始化参数。安装完成前，默认通过 Nginx 探测 `/api/v1/health`，启用入口时直接探测 Go 回环端口。两种模式都确认返回的 `status` 为 `ok` 且 `version` 与发行标签一致，再经 Nginx 检查实际登录地址返回 HTTP 200。域名入口保留域名和协议并在本机连接，证书失败时检查 HTTP 登录地址。探测连接失败时静默重试，持续失败时退出并提示查看服务日志。 [安装脚本](../../../deploy/install.sh)
 
-入口校验仅影响面板虚拟主机。启用时，面板主监听交给 Go 校验路径和会话。明文模式下的辅助 HTTP 跳转入口同样校验路径和会话。面板使用独立 HTTPS 端口后，仅在签发或续期需要 HTTP-01 验证时临时提供 80 端口验证入口，随后释放该监听。网站、项目和程序继续使用各自配置的 HTTP 入口。配置标识 `/.lpanel/config` 的探针从 IPv4 回环端口发起。候选路径沿用 Nginx 配置检查、重载和回读流程，再保存配置。常规模式下 Nginx 返回的面板 `index.html` 带 `Cache-Control: no-cache`，浏览器在稍后启用入口时会重新请求页面。
+入口校验仅影响面板虚拟主机。面板登录代理覆盖客户端地址头，后端结合回环对端和对应的代理标记识别真实来源。修改该约定时同步提高 Nginx 模板修订号，使旧安装启动时刷新配置。启用时，面板主监听交给 Go 校验路径和会话。明文模式下的辅助 HTTP 跳转入口同样校验路径和会话。面板使用独立 HTTPS 端口后，仅在签发或续期需要 HTTP-01 验证时临时提供 80 端口验证入口，随后释放该监听。网站、项目和程序继续使用各自配置的 HTTP 入口。配置标识 `/.lpanel/config` 的探针从 IPv4 回环端口发起。候选路径沿用 Nginx 配置检查、重载和回读流程，再保存配置。常规模式下 Nginx 返回的面板 `index.html` 带 `Cache-Control: no-cache`，浏览器在稍后启用入口时会重新请求页面。
 
 卸载处理 `/opt/lpanel/current`、`/opt/lpanel/releases`、三个 LPanel systemd 单元和带 LPanel 管理标记的 `/etc/nginx/conf.d/lpanel.conf`。移除该配置停用面板及其管理的业务域名入口。默认保留项目容器、目录和记录。选中 Compose 清理时，按 SQLite 记录定位目录（升级前的库按 ID 定位），使用 `lpanel-<ID>`、项目目录内的 `compose.yaml` 和 `.env` 执行 `down --remove-orphans`。Docker 清理成功后移除该项目目录（含相对挂载目录）、项目记录及 `bindings.payload` 中同一项目的绑定。保留其他数据库记录、证书、Docker 卷、镜像和目录外的数据。
 

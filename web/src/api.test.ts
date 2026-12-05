@@ -13,6 +13,28 @@ test('启用专用登录地址时通过该地址发送账号密码', async () =>
   await auth.login('管理员', 'password', '/private/login')
   expect(fetch).toHaveBeenCalledWith('/private/login', expect.objectContaining({ credentials: 'same-origin', method: 'POST', body: JSON.stringify({ username: '管理员', password: 'password' }) }))
 })
+test('验证码查询和换图使用对应的登录入口', async () => {
+  const captcha = { required: true, image: 'data:image/png;base64,aW1hZ2U=' }
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json(captcha)))
+  vi.stubGlobal('fetch', fetch)
+  expect(await auth.captcha('')).toEqual(captcha)
+  expect(await auth.captcha('', true)).toEqual(captcha)
+  expect(await auth.captcha('/private/login')).toEqual(captcha)
+  expect(await auth.captcha('/private/login', true)).toEqual(captcha)
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/auth/captcha',
+    '/api/v1/auth/captcha?refresh=1',
+    '/private/login?captcha=1',
+    '/private/login?captcha=1&refresh=1',
+  ])
+  expect(fetch).toHaveBeenLastCalledWith('/private/login?captcha=1&refresh=1', expect.objectContaining({ cache: 'no-store', credentials: 'same-origin' }))
+})
+test('需要验证码时通过登录请求提交答案', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({ username: '管理员' }))
+  vi.stubGlobal('fetch', fetch)
+  await auth.login('管理员', 'password', '/private/login', 'ABCD')
+  expect(fetch).toHaveBeenCalledWith('/private/login', expect.objectContaining({ method: 'POST', body: JSON.stringify({ username: '管理员', password: 'password', captcha: 'ABCD' }) }))
+})
 test('错误响应保留状态、错误码和中文信息', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: 'unauthorized', message: '请先登录' } }), { status: 401 })))
   await expect(request('/auth/me')).rejects.toEqual(new APIError(401, 'unauthorized', '请先登录'))

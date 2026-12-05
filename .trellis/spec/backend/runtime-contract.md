@@ -15,7 +15,7 @@
 ## 3. 请求、响应与环境
 路由统一 /api/v1。成功直接返回 JSON 对象，不再包一层 data；错误返回 {"error":{"code":"可识别代码","message":"中文说明"}}，由 WriteJSON、WriteError 统一输出，ReadJSON 读取输入。
 
-登录接收 `username`、`password`，返回 `username`。`auth/me` 返回 `username`，`auth/logout` 返回 `ok`。`health` 返回 `status` 和 `version`。操作记录字段为 `id`、`kind`、`status`、`log`、`error`、`created_at`、`updated_at`，实际状态为 `running`、`success`、`failed`。
+登录接收 `username`、`password`，需要图片验证码时同时提交 `captcha`，成功返回 `username`。账号或密码错误时，按规范化的客户端 IP 在 SQLite 中记录验证码要求，成功建立会话时清除该 IP 的记录。进程重启后重新生成图片，保留验证要求。`auth/me` 返回 `username`，`auth/logout` 返回 `ok`。`health` 返回 `status` 和 `version`。操作记录字段为 `id`、`kind`、`status`、`log`、`error`、`created_at`、`updated_at`，实际状态为 `running`、`success`、`failed`。
 
 `login_path` 默认为空，兼容旧配置，`/` 归一为 `""`。定制路径以 `/` 开头，每段使用英文字母、数字、短横线或下划线。保留 `/api`、`/assets` 及其子路径。未启用校验时使用 `POST /api/v1/auth/login`。启用后匿名用户在精确路径以 `GET` 或 `HEAD` 获取登录页，以 `POST` 提交登录，首屏资源由同一入口下的 `/assets/` 提供。有效 Cookie 可访问普通面板路径，登录后的页面响应按会话实时判断。直接访问回环后端的 `/api/v1/health` 供运维使用。
 

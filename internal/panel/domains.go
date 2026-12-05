@@ -444,7 +444,7 @@ func (a *App) nginxCapabilities(ctx context.Context) (clientAddr string, http2Mo
 
 const (
 	managedNginxHeader    = "# 本文件由 LPanel 管理\n"
-	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：3\n"
+	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：4\n"
 )
 
 func readManagedNginxConfig(path string) ([]byte, error) {
@@ -470,7 +470,7 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, clientA
 }
 `)
 	acme := fmt.Sprintf("location ^~ /%s/ { root %q; default_type text/plain; }\n", http01Directory, filepath.Join(a.Root, "acme-webroot"))
-	proxy := fmt.Sprintf("proxy_pass http://%s; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 1;", config.Listen)
+	proxy := fmt.Sprintf("proxy_pass http://%s; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy %s; proxy_set_header X-LPanel-Client-IP %s;", config.Listen, loginProxyVersion, clientAddr)
 	panel := Binding{Kind: "panel", Domain: "_"}
 	others := []Binding{}
 	for _, b := range items {

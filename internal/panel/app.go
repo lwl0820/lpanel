@@ -12,6 +12,7 @@ import (
 	"log"
 	_ "modernc.org/sqlite"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,9 @@ type App struct {
 	Mux          *http.ServeMux
 	Command      func(context.Context, string, ...string) ([]byte, error)
 	NginxProbe   func(context.Context, string, string, string) error
+
+	loginCaptchaMu  sync.Mutex
+	loginChallenges map[netip.Addr]string
 
 	zeroSSLClient           *http.Client
 	panelIPACMEHTTPClient   *http.Client
@@ -96,12 +100,14 @@ func Open(root, version string) (*App, error) {
  PRAGMA foreign_keys=ON;
  CREATE TABLE IF NOT EXISTS administrators (id INTEGER PRIMARY KEY CHECK(id=1),username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,expires_at INTEGER NOT NULL);
+ CREATE TABLE IF NOT EXISTS login_captcha_required (ip TEXT PRIMARY KEY);
  CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY,kind TEXT NOT NULL,status TEXT NOT NULL,log TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);`)
 	if err != nil {
 		_ = db.Close()
 		return nil, err
 	}
 	a := &App{Root: root, Config: config, Version: version, DB: db, Mux: http.NewServeMux()}
+	a.loginChallenges = make(map[netip.Addr]string)
 	a.zeroSSLClient = &http.Client{Timeout: 8 * time.Second}
 	a.NginxProbe = probeNginx
 	a.panelIPCertificateProbe = probePanelIPCertificate
@@ -174,6 +180,7 @@ func Open(root, version string) (*App, error) {
 		WriteJSON(w, 200, map[string]string{"status": "ok", "version": a.Version})
 	})
 	a.Mux.HandleFunc("POST /api/v1/auth/login", a.login)
+	a.Mux.HandleFunc("GET /api/v1/auth/captcha", a.loginCaptcha)
 	a.Mux.Handle("POST /api/v1/auth/logout", a.RequireAuth(http.HandlerFunc(a.logout)))
 	a.Mux.Handle("GET /api/v1/auth/me", a.RequireAuth(http.HandlerFunc(a.me)))
 	a.Mux.Handle("GET /api/v1/operations/{id}", a.RequireAuth(http.HandlerFunc(a.operation)))

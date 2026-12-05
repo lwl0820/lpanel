@@ -2,7 +2,8 @@
 import { onMounted, ref, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { APIError, auth, type User } from './api'
+import { APIError, auth, type LoginCaptcha, type User } from './api'
+import { errorText } from './format'
 import { LOGIN_TITLE, pageTitle } from './router'
 import AppIcon from './components/AppIcon.vue'
 import LoginCard from './components/LoginCard.vue'
@@ -13,6 +14,10 @@ const user = ref<User | null>(null)
 const loading = ref(true)
 const submitting = ref(false)
 const error = ref('')
+const captcha = ref<LoginCaptcha>({ required: false })
+const captchaAnswer = ref('')
+const captchaLoading = ref(false)
+const captchaError = ref('')
 const navigation: { path: string; label: string; shortLabel?: string; icon: IconName }[] = [
   { path: '/', label: '概览', icon: 'overview' },
   { path: '/projects', label: '容器管理', shortLabel: '容器', icon: 'projects' },
@@ -33,21 +38,44 @@ onMounted(async () => {
     user.value = currentUser
   } catch (e) {
     const guest = e instanceof APIError && (e.status === 401 || (props.loginPath && e.status === 404))
-    if (!guest) error.value = e instanceof Error ? e.message : '连接服务器失败'
+    if (guest) await loadCaptcha()
+    else error.value = errorText(e, '连接服务器失败')
   }
   loading.value = false
 })
+async function loadCaptcha(refresh = false) {
+  captchaLoading.value = true
+  captchaError.value = ''
+  captchaAnswer.value = ''
+  try {
+    captcha.value = await auth.captcha(props.loginPath, refresh)
+  } catch {
+    captcha.value = { required: captcha.value.required }
+    captchaError.value = '验证码加载失败，请重试'
+  } finally {
+    captchaLoading.value = false
+  }
+}
 async function login(username: string, password: string) {
+  if (submitting.value || captchaLoading.value || (captcha.value.required && !captcha.value.image)) return
   if (!username || !password) { error.value = '请输入管理员账号和密码'; return }
   submitting.value = true; error.value = ''
   try {
-    const currentUser = await auth.login(username, password, props.loginPath)
+    const currentUser = await auth.login(username, password, props.loginPath, captchaAnswer.value.trim() || undefined)
     if (props.loginPath) {
       window.location.replace('/')
       return
     }
     user.value = currentUser
-  } catch (e) { error.value = e instanceof Error ? e.message : '登录失败' } finally { submitting.value = false }
+  } catch (e) {
+    error.value = errorText(e, '登录失败')
+    if (captcha.value.required || (e instanceof APIError && ['invalid_credentials', 'captcha_required', 'invalid_captcha'].includes(e.code))) {
+      captcha.value = { required: true }
+      await loadCaptcha()
+    }
+  } finally {
+    submitting.value = false
+  }
 }
 async function logout() {
   try { await auth.logout() } catch (e) {
@@ -61,7 +89,7 @@ async function logout() {
 </script>
 <template>
   <div v-if="loading" class="loading-screen" role="status"><span class="spin"></span>正在连接面板…</div>
-  <LoginCard v-else-if="!user" :error="error" :submitting="submitting" @submit="login"/>
+  <LoginCard v-else-if="!user" v-model:captcha-answer="captchaAnswer" :error="error" :submitting="submitting" :captcha="captcha" :captcha-loading="captchaLoading" :captcha-error="captchaError" @submit="login" @refresh-captcha="loadCaptcha(true)"/>
   <div v-else class="app">
     <aside class="side">
       <RouterLink class="brand" to="/"><AppIcon name="logo"/>LPanel</RouterLink>

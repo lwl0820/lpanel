@@ -3,6 +3,7 @@ module lpanel
 go 1.27.0
 
 require (
+	github.com/dchest/captcha v1.1.0
 	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.61.0

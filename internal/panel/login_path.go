@@ -67,6 +67,8 @@ func (a *App) servePanel(w http.ResponseWriter, r *http.Request) {
 	}
 	if entry {
 		switch {
+		case r.Method == http.MethodGet && r.URL.Query().Get("captcha") == "1":
+			a.loginCaptcha(w, r)
 		case read:
 			if a.sessionError(r) == "" {
 				loginPath = ""

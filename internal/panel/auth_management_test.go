@@ -30,7 +30,8 @@ func TestManagementCredentials(t *testing.T) {
 	if w := call(a, "GET", mePath, "", cookie); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "新管理员") {
 		t.Fatalf("用户名修改后已有会话未读取新用户名：%d %s", w.Code, w.Body)
 	}
-	if w := call(a, "POST", loginPath, `{"username":"新管理员","password":"test-password"}`, nil); w.Code != http.StatusOK {
+	answer := testLoginCaptchaAnswer(t, a, "/api/v1/auth/captcha")
+	if w := call(a, "POST", loginPath, `{"username":"新管理员","password":"test-password","captcha":"`+answer+`"}`, nil); w.Code != http.StatusOK {
 		t.Fatalf("新用户名与原密码不能登录：%d %s", w.Code, w.Body)
 	}
 
@@ -43,7 +44,8 @@ func TestManagementCredentials(t *testing.T) {
 	if w := call(a, "POST", loginPath, `{"username":"新管理员","password":"test-password"}`, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("旧密码仍可登录，状态码 %d", w.Code)
 	}
-	if w := call(a, "POST", loginPath, `{"username":"新管理员","password":"new-password"}`, nil); w.Code != http.StatusOK {
+	answer = testLoginCaptchaAnswer(t, a, "/api/v1/auth/captcha")
+	if w := call(a, "POST", loginPath, `{"username":"新管理员","password":"new-password","captcha":"`+answer+`"}`, nil); w.Code != http.StatusOK {
 		t.Fatalf("新密码不能登录：%d %s", w.Code, w.Body)
 	}
 }
