@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 35
-- **Last Active**: 2026-12-05
+- **Total Sessions**: 36
+- **Last Active**: 2026-12-12
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~971 | Active |
+| `journal-1.md` | ~1003 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 36 | 2026-12-12 | 文件管理路径跳转、大小计算与排序及剪贴板操作 | `7079914` | `main` |
 | 35 | 2026-12-05 | 面板登录失败后按 IP 校验图片验证码 | `15fe114` | `main` |
 | 34 | 2026-12-05 | 面板 HTTPS 按需使用 80 端口 | `a0d060f` | `codex/panel-https-temporary-port-80` |
 | 33 | 2026-11-28 | MCP 程序管理与 Compose 项目创建验收 | `47a714c` | `main` |
