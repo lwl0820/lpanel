@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/server-files.md","reason":"沿用管理员文件接口、路径、递归边界和批量操作语义。"}
+{"file":".trellis/spec/backend/error-handling.md","reason":"复用文件读取失败的结构化响应。"}
+{"file":".trellis/spec/frontend/api-contract.md","reason":"保持目录直达、请求编码和错误展示一致。"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"沿用行菜单、列表、窄屏及无障碍交互规范。"}
