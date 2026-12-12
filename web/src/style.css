@@ -198,7 +198,6 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-toolbar { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .file-toolbar .el-button + .el-button { margin-inline-start: 0; }
 .file-toolbar .el-checkbox { margin-inline-end: 4px; }
-.file-toolbar .el-select { width: min(9rem, 100%); margin-inline-start: auto; }
 .file-selection { flex-basis: 100%; font-variant-numeric: tabular-nums; }
 .file-clipboard { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--t-sm); }
 .file-clipboard button.link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
@@ -223,6 +222,11 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-table { min-width: 44rem; border-collapse: separate; border-spacing: 0; }
 .file-table thead { position: sticky; top: 0; z-index: 1; }
 .file-table thead th:last-child { text-align: right; }
+.file-size-heading { padding: 0; }
+.file-size-heading button { display: block; width: 100%; padding: 9px 18px; border: 0; background: transparent; text-align: start; cursor: pointer; }
+.file-size-heading button:focus-visible { outline-offset: -3px; }
+.file-size-heading[aria-sort] button, .file-size-heading button:enabled:hover { color: var(--accent); }
+.file-size-heading button:disabled { cursor: not-allowed; }
 .file-table td { white-space: nowrap; }
 .file-table th.file-name { width: 100%; padding-block: 10px; background: transparent; color: var(--fg); font-size: inherit; white-space: normal; }
 .file-name > .icon { margin-inline-end: 6px; vertical-align: text-bottom; color: var(--muted); }
@@ -230,6 +234,7 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-table tbody tr:hover > .file-name { background: var(--sunken); }
 .file-table tbody tr:last-child > .file-name { border-bottom: 0; }
 .file-table .row-act { gap: 10px; }
+.file-size-content { display: flex; align-items: center; gap: 4px; }
 .file-size summary { width: fit-content; padding-block: 4px; color: var(--accent); cursor: pointer; }
 .file-size summary:hover { text-decoration: underline; text-underline-offset: 2px; }
 .file-attribute-label { display: none; }
@@ -240,10 +245,14 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
   .file-crumbs { order: 1; flex-basis: 100%; }
   .file-path-form { flex-wrap: wrap; justify-content: flex-end; }
   .file-path-form .el-input { flex-basis: 100%; }
-  .file-toolbar .el-select { margin-inline-start: 0; }
   .file-table { position: relative; display: block; min-width: 0; }
-  /* 窄屏只隐藏表头的视觉呈现，保留列标题的语义。 */
-  .file-table thead { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* 卡片布局保留可点击的大小列头，其余字段仍有可读的列标题。 */
+  .file-table thead { display: block; }
+  .file-table thead tr { display: flex; }
+  .file-table thead th:not(.file-name-heading, .file-size-heading) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  .file-name-heading { flex: 1; padding-inline: 14px; }
+  .file-size-heading button { padding-inline: 14px; }
+  .file-size-content { flex-wrap: wrap; }
   .file-table tbody { display: block; }
   .file-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .file-table tbody tr:last-child { border-bottom: 0; }

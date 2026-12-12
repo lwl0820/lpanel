@@ -40,6 +40,12 @@ const pageSize = 50
 const entries = computed(() => directory.value?.entries ?? [])
 const skippedNames = computed(() => directory.value?.skipped_names ?? 0)
 const order = ref<FileOrder>('default')
+const sizeOrders = {
+  default: { arrow: '↕', aria: undefined, next: 'asc', title: '从小到大排序' },
+  asc: { arrow: '↑', aria: 'ascending', next: 'desc', title: '从大到小排序' },
+  desc: { arrow: '↓', aria: 'descending', next: 'default', title: '恢复默认顺序' },
+} as const
+const sizeOrder = computed(() => sizeOrders[order.value])
 const sizes = reactive(new Map<string, number>())
 const sizeAction = '计算大小'
 const sizeProgress = ref('')
@@ -65,6 +71,12 @@ const crumbs = computed(() => {
 const parent = computed(() => crumbs.value.at(-2))
 const kindLabels = { dir: '文件夹', file: '文件', link: '链接', other: '其他' }
 const byteCount = new Intl.NumberFormat('zh-CN')
+
+function sortBySize() {
+  order.value = sizeOrder.value.next
+  page.value = 1
+  tableRegion.value?.scrollTo({ top: 0 })
+}
 
 function childPath(path: string, name: string) {
   return path === '/' ? `/${name}` : `${path}/${name}`
@@ -480,7 +492,6 @@ function menu(entry: ServerFileEntry): MenuItem[] {
     { label: '复制', icon: 'log', onSelect: () => holdEntries('copy', [entry]) },
     { label: '剪切', icon: 'up', onSelect: () => holdEntries('move', [entry]) },
   ]
-  if (entry.kind === 'dir') items.push({ label: sizes.has(entry.path) ? '重新计算大小' : sizeAction, icon: 'folder', onSelect: () => { void calculateSizes([entry]) } })
   if (entry.kind !== 'link') items.push({ label: '压缩为 ZIP', icon: 'projects', onSelect: () => { void openCompression([entry]) } })
   if (isZipFile(entry)) items.push({ label: '解压 ZIP', icon: 'folder', onSelect: () => { if (directory.value) void openAction('extract', entry.path, directory.value.path) } })
   items.push(
@@ -533,11 +544,6 @@ function menu(entry: ServerFileEntry): MenuItem[] {
       <el-button v-if="checkedZip" size="small" :disabled="busy" @click="openAction('extract', checkedZip.path, directory.path)">解压</el-button>
       <el-button size="small" :disabled="busy || !checkedEntries.length" @click="openAttributes(checkedEntries)">修改权限和所有者</el-button>
       <el-button size="small" type="danger" plain :disabled="busy || !checkedEntries.length" @click="openAction('remove', checkedEntries[0].path, '', checkedEntries)">删除</el-button>
-      <el-select v-model="order" size="small" aria-label="排序方式" :disabled="busy" @change="page = 1; tableRegion?.scrollTo({ top: 0 })">
-        <el-option value="default" label="默认顺序"/>
-        <el-option value="asc" label="大小从小到大"/>
-        <el-option value="desc" label="大小从大到小"/>
-      </el-select>
       <span v-if="selectionSummary" class="file-selection muted" role="status">{{ selectionSummary }}</span>
       <span v-if="checkedHasLink" class="muted">取消勾选链接后可压缩。</span>
     </div>
@@ -586,7 +592,22 @@ function menu(entry: ServerFileEntry): MenuItem[] {
       <div ref="tableRegion" class="tbl-wrap file-table-region" tabindex="0" role="region" aria-label="文件列表" :aria-busy="loading">
         <table class="file-table" role="table">
           <caption class="sr">文件列表</caption>
-          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="sr">选择</span></th><th role="columnheader" scope="col">名称</th><th role="columnheader" scope="col">类型</th><th role="columnheader" scope="col">大小</th><th role="columnheader" scope="col">权限</th><th role="columnheader" scope="col">所有者</th><th role="columnheader" scope="col">修改时间</th><th role="columnheader" scope="col">操作</th></tr></thead>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col"><span class="sr">选择</span></th>
+              <th role="columnheader" scope="col" class="file-name-heading">名称</th>
+              <th role="columnheader" scope="col">类型</th>
+              <th role="columnheader" scope="col" class="file-size-heading" :aria-sort="sizeOrder.aria">
+                <button type="button" :disabled="busy" :title="sizeOrder.title" @click="sortBySize">
+                  大小 <span aria-hidden="true">{{ sizeOrder.arrow }}</span>
+                </button>
+              </th>
+              <th role="columnheader" scope="col">权限</th>
+              <th role="columnheader" scope="col">所有者</th>
+              <th role="columnheader" scope="col">修改时间</th>
+              <th role="columnheader" scope="col">操作</th>
+            </tr>
+          </thead>
           <tbody role="rowgroup">
             <tr v-for="{ entry, size } in rows" :key="entry.path" role="row">
               <td role="cell" class="file-checkbox">
@@ -600,11 +621,16 @@ function menu(entry: ServerFileEntry): MenuItem[] {
               </th>
               <td role="cell" class="file-kind">{{ kindLabels[entry.kind] }}</td>
               <td role="cell" class="num file-size">
-                <details v-if="size !== undefined">
-                  <summary>{{ formatBytes(size) }}<span class="sr">，查看精确字节数</span></summary>
-                  {{ byteCount.format(size) }} 字节
-                </details>
-                <span v-else>—</span>
+                <div class="file-size-content">
+                  <details v-if="size !== undefined">
+                    <summary>{{ formatBytes(size) }}<span class="sr">，查看精确字节数</span></summary>
+                    {{ byteCount.format(size) }} 字节
+                  </details>
+                  <button v-if="entry.kind === 'dir'" type="button" class="icon-btn" :disabled="busy"
+                    :title="size === undefined ? '计算大小' : '重新计算大小'" :aria-label="`计算 ${entry.name} 的大小`"
+                    @click="calculateSizes([entry])"><AppIcon name="refresh"/></button>
+                  <span v-else-if="size === undefined">—</span>
+                </div>
               </td>
               <td role="cell" class="file-mode"><span class="file-attribute-label">权限 </span>{{ entry.mode || '—' }}</td>
               <td role="cell" class="file-owner"><span class="file-attribute-label">所有者 </span>{{ entry.owner || '—' }}</td>
