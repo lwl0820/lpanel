@@ -17,7 +17,7 @@ const initialPath = typeof path === 'string' && path.startsWith('/') ? path : '/
 const directory = shallowRef<ServerDirectory>()
 const pathDraft = ref<string>()
 const pathInput = useTemplateRef('pathInput')
-const editPathButton = useTemplateRef('editPathButton')
+const currentCrumb = useTemplateRef('currentCrumb')
 const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
@@ -93,7 +93,7 @@ async function cancelPath() {
   pathDraft.value = undefined
   if (directory.value) loadError.value = ''
   await nextTick()
-  editPathButton.value?.ref?.focus()
+  currentCrumb.value?.focus()
 }
 
 async function loadDirectory(path = directory.value?.path ?? initialPath) {
@@ -519,14 +519,14 @@ function menu(entry: ServerFileEntry): MenuItem[] {
     </form>
     <div v-else class="panel-h file-location">
       <el-button size="small" :disabled="busy || !parent" @click="parent && loadDirectory(parent.path)"><AppIcon name="up"/>上一级</el-button>
-      <nav class="file-crumbs" aria-label="当前目录">
-        <template v-for="(crumb, index) in crumbs" :key="crumb.path">
-          <AppIcon v-if="index" name="chevron"/>
-          <span v-if="index === crumbs.length - 1" aria-current="location">{{ crumb.name }}</span>
-          <button v-else type="button" class="link" :disabled="busy" @click="loadDirectory(crumb.path)">{{ crumb.name }}</button>
+      <nav class="file-crumbs" aria-label="当前目录" @click.self="!busy && editPath()">
+        <template v-for="crumb in crumbs.slice(0, -1)" :key="crumb.path">
+          <button type="button" class="link" :disabled="busy" @click="loadDirectory(crumb.path)">{{ crumb.name }}</button>
+          <AppIcon name="chevron"/>
         </template>
+        <button ref="currentCrumb" type="button" class="file-current" aria-current="location" title="点击编辑路径"
+          :disabled="busy" @click="editPath">{{ crumbs[crumbs.length - 1].name }}</button>
       </nav>
-      <el-button ref="editPathButton" size="small" :disabled="busy" @click="editPath"><AppIcon name="edit"/>编辑路径</el-button>
     </div>
     <el-alert v-if="loadError && directory" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
     <div v-if="directory" class="panel-h file-toolbar" role="group" aria-label="文件操作">

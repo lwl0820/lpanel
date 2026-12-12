@@ -214,8 +214,10 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-uploads .el-progress { flex: 0 1 10rem; }
 .file-upload-error { color: var(--bad); }
 .file-crumbs { display: flex; flex: 1 1 12rem; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.file-crumbs .icon { color: var(--muted); }
-.file-crumbs > span, .file-crumbs > button, .file-name > span, .file-name > button, .file-path { white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-crumbs .icon { color: var(--muted); pointer-events: none; }
+.file-current { flex: 1 1 auto; min-height: 28px; padding: 0; border: 0; background: transparent; text-align: start; cursor: text; }
+.file-current:enabled:hover { background: var(--sunken); }
+.file-crumbs > button, .file-name > span, .file-name > button, .file-path { white-space: pre-wrap; overflow-wrap: anywhere; }
 .file-crumbs button:disabled, .file-table button.link:disabled { color: var(--muted); cursor: not-allowed; }
 .file-table-region { max-block-size: min(65vh, 42rem); }
 .file-table-region:focus-visible { outline-offset: -2px; }
@@ -241,8 +243,7 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-pages { justify-content: space-between; align-items: center; }
 .file-path + .el-textarea { margin-top: 8px; }
 @container (width < 36rem) {
-  .file-location { justify-content: space-between; gap: 8px; }
-  .file-crumbs { order: 1; flex-basis: 100%; }
+  .file-location { gap: 8px; }
   .file-path-form { flex-wrap: wrap; justify-content: flex-end; }
   .file-path-form .el-input { flex-basis: 100%; }
   .file-table { position: relative; display: block; min-width: 0; }
