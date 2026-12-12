@@ -23,9 +23,12 @@ const testServerFilesAPI = "/api/v1/server/files"
 func serverFileTestRequest(t *testing.T) func(string, string, string, int, ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	app, _ := testApp(t)
-	anonymous := call(app, "GET", testServerFilesAPI+"/list?path=/", "", nil)
-	if anonymous.Code != 401 {
-		t.Fatalf("未登录的目录请求返回 %d", anonymous.Code)
+	query := "?path=" + url.QueryEscape(t.TempDir())
+	for _, endpoint := range []string{"/list", "/size"} {
+		anonymous := call(app, "GET", testServerFilesAPI+endpoint+query, "", nil)
+		if anonymous.Code != 401 {
+			t.Fatalf("未登录请求 %s 返回 %d", endpoint, anonymous.Code)
+		}
 	}
 	login := call(app, "POST", "/api/v1/auth/login", `{"username":"管理员","password":"test-password"}`, nil)
 	cookies := login.Result().Cookies()
@@ -50,6 +53,60 @@ func serverFileTestRequest(t *testing.T) func(string, string, string, int, ...st
 			t.Fatalf("写操作缺少成功结果：%s", response.Body.String())
 		}
 		return response
+	}
+}
+
+func TestServerFilesDirectorySize(t *testing.T) {
+	request := serverFileTestRequest(t)
+	dir := filepath.Join(t.TempDir(), "样本 #1")
+	sub := filepath.Join(dir, "子目录")
+	if err := os.MkdirAll(sub, 0700); err != nil {
+		t.Fatal(err)
+	}
+	checkSize := func(path string, want int64) {
+		t.Helper()
+		resp := request("GET", "/size?path="+url.QueryEscape(path), "", 200)
+		var result map[string]int64
+		if err := json.Unmarshal(resp.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if size, ok := result["size"]; !ok || size != want {
+			t.Fatalf("%s 预期 %d 字节，实际返回 %s", path, want, resp.Body.String())
+		}
+	}
+	checkSize(sub, 0)
+	file := filepath.Join(dir, "文件")
+	if err := os.WriteFile(file, []byte("ab"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "内容"), []byte("12345"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(file, filepath.Join(sub, "硬链接")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "目录链接")
+	if err := os.Symlink(sub, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(file, filepath.Join(sub, "文件链接")); err != nil {
+		t.Fatal(err)
+	}
+	checkSize(dir, 2+5+2)
+	for _, path := range []string{file, link} {
+		resp := request("GET", "/size?path="+url.QueryEscape(path), "", 400)
+		if !strings.Contains(resp.Body.String(), `"code":"not_directory"`) {
+			t.Fatalf("非目录错误不符：%s", resp.Body.String())
+		}
+	}
+	if os.Geteuid() != 0 {
+		if err := os.Mkdir(filepath.Join(dir, "无法读取"), 0000); err != nil {
+			t.Fatal(err)
+		}
+		resp := request("GET", "/size?path="+url.QueryEscape(dir), "", 403)
+		if strings.Contains(resp.Body.String(), `"size"`) {
+			t.Fatalf("遍历失败不应返回部分大小：%s", resp.Body.String())
+		}
 	}
 }
 

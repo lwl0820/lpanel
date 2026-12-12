@@ -4,7 +4,8 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, 
 import { useRoute } from 'vue-router'
 import { ElMessage, type ButtonInstance } from 'element-plus'
 import { APIError } from '../api'
-import { errorText, formatTime } from '../format'
+import { errorText, formatBytes, formatTime } from '../format'
+import { entrySize, orderedEntries, selectionSize, type FileOrder } from '../server-files'
 import { serverFiles, type ServerDirectory, type ServerFileEntry } from '../server-files-api'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
@@ -14,6 +15,9 @@ import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 const { path } = useRoute().query
 const initialPath = typeof path === 'string' && path.startsWith('/') ? path : '/'
 const directory = shallowRef<ServerDirectory>()
+const pathDraft = ref<string>()
+const pathInput = useTemplateRef('pathInput')
+const editPathButton = useTemplateRef('editPathButton')
 const loading = ref(false)
 const loadError = ref('')
 const saving = ref(false)
@@ -21,8 +25,10 @@ const uploading = ref(false)
 const busy = computed(() => loading.value || saving.value || uploading.value)
 const checkedPaths = ref(new Set<string>())
 const checkedEntries = computed(() => entries.value.filter(entry => checkedPaths.value.has(entry.path)))
+const checkedFolders = computed(() => checkedEntries.value.filter(entry => entry.kind === 'dir'))
 const actionableEntries = computed(() => entries.value.filter(entry => entry.kind !== 'other'))
 const clipboard = shallowRef<{ action: 'copy' | 'move'; entries: ServerFileEntry[] }>()
+const clipboardOpen = ref(false)
 const clipboardType = 'application/x-lpanel-server-files'
 let clipboardMarker = ''
 const batchResult = shallowRef<{ action: string; succeeded: number; failures: { path: string; reason: string }[] }>()
@@ -33,7 +39,22 @@ const page = ref(1)
 const pageSize = 50
 const entries = computed(() => directory.value?.entries ?? [])
 const skippedNames = computed(() => directory.value?.skipped_names ?? 0)
-const rows = computed(() => entries.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const order = ref<FileOrder>('default')
+const sizes = reactive(new Map<string, number>())
+const sizeAction = '计算大小'
+const sizeProgress = ref('')
+const sortedEntries = computed(() => orderedEntries(entries.value, sizes, order.value))
+const rows = computed(() => sortedEntries.value
+  .slice((page.value - 1) * pageSize, page.value * pageSize)
+  .map(entry => ({ entry, size: entrySize(entry, sizes) })))
+const selectionSummary = computed(() => {
+  const count = checkedEntries.value.length
+  if (!count) return ''
+  const { bytes, unknown } = selectionSize(checkedEntries.value, sizes)
+  if (unknown === count) return `已选 ${count} 项 · 大小未知`
+  if (unknown) return `已选 ${count} 项 · 已知大小 ${formatBytes(bytes)} · ${unknown} 项大小未知`
+  return `已选 ${count} 项 · 合计 ${formatBytes(bytes)}`
+})
 const crumbs = computed(() => {
   const result = [{ name: '/', path: '/' }]
   for (const name of (directory.value?.path ?? initialPath).slice(1).split('/').filter(Boolean)) {
@@ -49,27 +70,46 @@ function childPath(path: string, name: string) {
   return path === '/' ? `/${name}` : `${path}/${name}`
 }
 
+async function editPath() {
+  pathDraft.value = directory.value?.path ?? initialPath
+  await nextTick()
+  pathInput.value?.focus()
+  pathInput.value?.select()
+}
+
+async function cancelPath() {
+  pathDraft.value = undefined
+  if (directory.value) loadError.value = ''
+  await nextTick()
+  editPathButton.value?.ref?.focus()
+}
+
 async function loadDirectory(path = directory.value?.path ?? initialPath) {
   if (loading.value) return
   loading.value = true
   loadError.value = ''
   try {
     const next = await serverFiles.list(path)
-    page.value = next.path === directory.value?.path
-      ? Math.min(page.value, Math.max(1, Math.ceil(next.entries.length / pageSize)))
-      : 1
-    if (next.path !== directory.value?.path) {
+    const changed = next.path !== directory.value?.path
+    if (changed) {
+      page.value = 1
+      order.value = 'default'
       checkedPaths.value.clear()
       tableRegion.value?.scrollTo(0, 0)
-      if (filePanel.value?.contains(document.activeElement)) {
-        void nextTick(() => filePanel.value?.focus({ preventScroll: true }))
-      }
     } else {
+      page.value = Math.min(page.value, Math.max(1, Math.ceil(next.entries.length / pageSize)))
       checkedPaths.value = new Set(next.entries.filter(entry => checkedPaths.value.has(entry.path)).map(entry => entry.path))
     }
+    if (pathDraft.value !== undefined || (changed && filePanel.value?.contains(document.activeElement))) {
+      void nextTick(() => filePanel.value?.focus({ preventScroll: true }))
+    }
+    pathDraft.value = undefined
+    sizes.clear()
+    if (batchResult.value?.action === sizeAction) batchResult.value = undefined
     directory.value = next
   } catch (e) {
     loadError.value = errorText(e, '无法打开文件夹')
+    pathInput.value?.focus()
   } finally {
     loading.value = false
   }
@@ -221,19 +261,30 @@ async function processUploads() {
 
 function holdEntries(action: 'copy' | 'move', entriesToHold: ServerFileEntry[]) {
   clipboard.value = { action, entries: entriesToHold }
+  clipboardOpen.value = false
   clipboardMarker = ''
+}
+
+function retainClipboard(entries: ServerFileEntry[]) {
+  if (clipboard.value && entries.length) {
+    clipboard.value = { ...clipboard.value, entries }
+  } else {
+    clipboard.value = undefined
+    clipboardMarker = ''
+  }
+  filePanel.value?.focus({ preventScroll: true })
 }
 
 async function runBatch(
   action: string,
   targets: ServerFileEntry[],
-  perform: (entry: ServerFileEntry) => Promise<unknown>,
+  perform: (entry: ServerFileEntry, index: number) => Promise<unknown>,
 ) {
   const failures: { path: string; reason: string }[] = []
   const succeeded = new Set<string>()
-  for (const entry of targets) {
+  for (const [index, entry] of targets.entries()) {
     try {
-      await perform(entry)
+      await perform(entry, index)
       succeeded.add(entry.path)
     } catch (e) {
       failures.push({ path: entry.path, reason: errorText(e, `${action}失败`) })
@@ -241,6 +292,22 @@ async function runBatch(
   }
   batchResult.value = { action, succeeded: succeeded.size, failures }
   return succeeded
+}
+
+async function calculateSizes(folders: ServerFileEntry[]) {
+  saving.value = true
+  batchResult.value = undefined
+  try {
+    await runBatch(sizeAction, folders, async (entry, index) => {
+      sizeProgress.value = `正在计算 ${index + 1}/${folders.length}：${entry.name}`
+      sizes.delete(entry.path)
+      const { size } = await serverFiles.size(entry.path)
+      sizes.set(entry.path, size)
+    })
+  } finally {
+    sizeProgress.value = ''
+    saving.value = false
+  }
 }
 
 async function pasteEntries() {
@@ -251,10 +318,7 @@ async function pasteEntries() {
   try {
     const move = transfer.action === 'move'
     const succeeded = await runBatch(move ? '移动' : '复制', transfer.entries, entry => serverFiles[transfer.action](entry.path, destination))
-    if (move) {
-      const remaining = transfer.entries.filter(entry => !succeeded.has(entry.path))
-      clipboard.value = remaining.length ? { action: 'move', entries: remaining } : undefined
-    }
+    if (move) retainClipboard(transfer.entries.filter(entry => !succeeded.has(entry.path)))
     await loadDirectory()
   } finally {
     saving.value = false
@@ -416,6 +480,7 @@ function menu(entry: ServerFileEntry): MenuItem[] {
     { label: '复制', icon: 'log', onSelect: () => holdEntries('copy', [entry]) },
     { label: '剪切', icon: 'up', onSelect: () => holdEntries('move', [entry]) },
   ]
+  if (entry.kind === 'dir') items.push({ label: sizes.has(entry.path) ? '重新计算大小' : sizeAction, icon: 'folder', onSelect: () => { void calculateSizes([entry]) } })
   if (entry.kind !== 'link') items.push({ label: '压缩为 ZIP', icon: 'projects', onSelect: () => { void openCompression([entry]) } })
   if (isZipFile(entry)) items.push({ label: '解压 ZIP', icon: 'folder', onSelect: () => { if (directory.value) void openAction('extract', entry.path, directory.value.path) } })
   items.push(
@@ -435,7 +500,13 @@ function menu(entry: ServerFileEntry): MenuItem[] {
   </PageHeader>
 
   <div ref="filePanel" class="panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
-    <div class="panel-h file-location">
+    <form v-if="pathDraft !== undefined" class="panel-h file-path-form" @submit.prevent="!busy && loadDirectory(pathDraft)" @keydown.esc="!busy && cancelPath()">
+      <el-input ref="pathInput" v-model="pathDraft" class="mono-input" aria-label="文件夹路径" placeholder="输入以 / 开头的完整路径"
+        :readonly="busy" autocapitalize="none" spellcheck="false" @input="directory && (loadError = '')"/>
+      <el-button native-type="submit" type="primary" :disabled="busy">跳转</el-button>
+      <el-button :disabled="busy" @click="cancelPath">取消</el-button>
+    </form>
+    <div v-else class="panel-h file-location">
       <el-button size="small" :disabled="busy || !parent" @click="parent && loadDirectory(parent.path)"><AppIcon name="up"/>上一级</el-button>
       <nav class="file-crumbs" aria-label="当前目录">
         <template v-for="(crumb, index) in crumbs" :key="crumb.path">
@@ -444,7 +515,9 @@ function menu(entry: ServerFileEntry): MenuItem[] {
           <button v-else type="button" class="link" :disabled="busy" @click="loadDirectory(crumb.path)">{{ crumb.name }}</button>
         </template>
       </nav>
+      <el-button ref="editPathButton" size="small" :disabled="busy" @click="editPath"><AppIcon name="edit"/>编辑路径</el-button>
     </div>
+    <el-alert v-if="loadError && directory" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
     <div v-if="directory" class="panel-h file-toolbar" role="group" aria-label="文件操作">
       <el-checkbox
         v-if="actionableEntries.length"
@@ -452,16 +525,37 @@ function menu(entry: ServerFileEntry): MenuItem[] {
         :indeterminate="checkedEntries.length > 0 && checkedEntries.length < actionableEntries.length"
         :disabled="busy" @change="checkedPaths = new Set($event ? actionableEntries.map(entry => entry.path) : [])"
       >全选</el-checkbox>
-      <span v-if="checkedEntries.length" class="muted">已选 {{ checkedEntries.length }} 项</span>
       <el-button size="small" :disabled="busy || !checkedEntries.length" @click="holdEntries('copy', checkedEntries)">复制</el-button>
       <el-button size="small" :disabled="busy || !checkedEntries.length" @click="holdEntries('move', checkedEntries)">剪切</el-button>
-      <el-button size="small" :disabled="busy || !clipboard" @click="pasteEntries">粘贴<span v-if="clipboard">（{{ clipboard.entries.length }} 项）</span></el-button>
+      <el-button size="small" :disabled="busy || !clipboard" @click="pasteEntries">粘贴</el-button>
+      <el-button size="small" :disabled="busy || !checkedFolders.length" @click="calculateSizes(checkedFolders)">计算文件夹大小</el-button>
       <el-button size="small" :disabled="busy || !checkedEntries.length || checkedHasLink" @click="openCompression(checkedEntries)">压缩</el-button>
       <el-button v-if="checkedZip" size="small" :disabled="busy" @click="openAction('extract', checkedZip.path, directory.path)">解压</el-button>
       <el-button size="small" :disabled="busy || !checkedEntries.length" @click="openAttributes(checkedEntries)">修改权限和所有者</el-button>
       <el-button size="small" type="danger" plain :disabled="busy || !checkedEntries.length" @click="openAction('remove', checkedEntries[0].path, '', checkedEntries)">删除</el-button>
+      <el-select v-model="order" size="small" aria-label="排序方式" :disabled="busy" @change="page = 1; tableRegion?.scrollTo({ top: 0 })">
+        <el-option value="default" label="默认顺序"/>
+        <el-option value="asc" label="大小从小到大"/>
+        <el-option value="desc" label="大小从大到小"/>
+      </el-select>
+      <span v-if="selectionSummary" class="file-selection muted" role="status">{{ selectionSummary }}</span>
       <span v-if="checkedHasLink" class="muted">取消勾选链接后可压缩。</span>
     </div>
+    <div v-if="clipboard" class="file-clipboard">
+      <div class="file-toolbar">
+        <button type="button" class="link" :aria-expanded="clipboardOpen" @click="clipboardOpen = !clipboardOpen">
+          <AppIcon name="chevron"/>{{ clipboard.action === 'copy' ? '已复制' : '已剪切' }} {{ clipboard.entries.length }} 项
+        </button>
+        <el-button v-if="clipboardOpen" size="small" text :disabled="busy" @click="retainClipboard([])">清空清单</el-button>
+      </div>
+      <ul v-if="clipboardOpen" aria-label="待粘贴清单">
+        <li v-for="entry in clipboard.entries" :key="entry.path">
+          <span class="file-path">{{ entry.path.slice(0, -entry.name.length) }}<strong>{{ entry.name }}</strong></span>
+          <el-button size="small" :disabled="busy" @click="retainClipboard(clipboard.entries.filter(item => item.path !== entry.path))">移出清单</el-button>
+        </li>
+      </ul>
+    </div>
+    <p v-if="sizeProgress" class="file-size-progress file-path" role="status"><span class="spin"></span>{{ sizeProgress }}</p>
     <el-alert v-if="batchResult" :type="batchResult.failures.length ? 'warning' : 'success'" :role="batchResult.failures.length ? 'alert' : 'status'" show-icon @close="batchResult = undefined">
       <template #title>
         {{ batchResult.action }}成功 {{ batchResult.succeeded }} 项<span v-if="batchResult.failures.length">，失败 {{ batchResult.failures.length }} 项</span>
@@ -487,15 +581,14 @@ function menu(entry: ServerFileEntry): MenuItem[] {
       </ul>
     </div>
     <p v-if="directory" class="file-drop-hint muted">将本机文件拖到此处，或复制后按 Ctrl+V / ⌘V 上传。</p>
-    <el-alert v-if="loadError && directory" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
     <el-alert v-if="skippedNames > 0" :title="`有 ${skippedNames} 项因名称编码无法显示。`" type="warning" :closable="false" show-icon/>
     <ListState :loading="!directory && !loadError" :error="directory ? '' : loadError" :empty="!entries.length" icon="folder" :title="skippedNames > 0 ? '没有可显示的项目' : '文件夹为空'" @retry="loadDirectory()">
       <div ref="tableRegion" class="tbl-wrap file-table-region" tabindex="0" role="region" aria-label="文件列表" :aria-busy="loading">
         <table class="file-table" role="table">
           <caption class="sr">文件列表</caption>
-          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="sr">选择</span></th><th role="columnheader" scope="col">名称</th><th role="columnheader" scope="col">类型</th><th role="columnheader" scope="col">大小（字节）</th><th role="columnheader" scope="col">权限</th><th role="columnheader" scope="col">所有者</th><th role="columnheader" scope="col">修改时间</th><th role="columnheader" scope="col">操作</th></tr></thead>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="sr">选择</span></th><th role="columnheader" scope="col">名称</th><th role="columnheader" scope="col">类型</th><th role="columnheader" scope="col">大小</th><th role="columnheader" scope="col">权限</th><th role="columnheader" scope="col">所有者</th><th role="columnheader" scope="col">修改时间</th><th role="columnheader" scope="col">操作</th></tr></thead>
           <tbody role="rowgroup">
-            <tr v-for="entry in rows" :key="entry.path" role="row">
+            <tr v-for="{ entry, size } in rows" :key="entry.path" role="row">
               <td role="cell" class="file-checkbox">
                 <el-checkbox v-if="entry.kind !== 'other'" :model-value="checkedPaths.has(entry.path)" :aria-label="`选择 ${entry.name}`" :disabled="busy"
                   @change="$event ? checkedPaths.add(entry.path) : checkedPaths.delete(entry.path)"/>
@@ -506,7 +599,13 @@ function menu(entry: ServerFileEntry): MenuItem[] {
                 <span v-else>{{ entry.name }}</span>
               </th>
               <td role="cell" class="file-kind">{{ kindLabels[entry.kind] }}</td>
-              <td role="cell" class="num file-size">{{ entry.kind === 'file' ? byteCount.format(entry.size) : '—' }}<span v-if="entry.kind === 'file'" class="file-size-unit" aria-hidden="true"> 字节</span></td>
+              <td role="cell" class="num file-size">
+                <details v-if="size !== undefined">
+                  <summary>{{ formatBytes(size) }}<span class="sr">，查看精确字节数</span></summary>
+                  {{ byteCount.format(size) }} 字节
+                </details>
+                <span v-else>—</span>
+              </td>
               <td role="cell" class="file-mode"><span class="file-attribute-label">权限 </span>{{ entry.mode || '—' }}</td>
               <td role="cell" class="file-owner"><span class="file-attribute-label">所有者 </span>{{ entry.owner || '—' }}</td>
               <td role="cell" class="num muted file-time">{{ formatTime(entry.modified_at) }}</td>

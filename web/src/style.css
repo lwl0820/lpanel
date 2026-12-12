@@ -193,17 +193,28 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .container-table .health-unhealthy { color: var(--bad); }
 .file-panel { container-type: inline-size; }
 .file-location { justify-content: flex-start; flex-wrap: wrap; }
+.file-path-form { gap: 8px; }
+.file-path-form .el-input { flex: 1; min-width: 0; }
 .file-toolbar { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px; }
 .file-toolbar .el-button + .el-button { margin-inline-start: 0; }
 .file-toolbar .el-checkbox { margin-inline-end: 4px; }
+.file-toolbar .el-select { width: min(9rem, 100%); margin-inline-start: auto; }
+.file-selection { flex-basis: 100%; font-variant-numeric: tabular-nums; }
+.file-clipboard { padding: 8px 18px; border-bottom: 1px solid var(--line); background: var(--sunken); font-size: var(--t-sm); }
+.file-clipboard button.link { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
+.file-clipboard [aria-expanded="true"] .icon { rotate: 90deg; }
+.file-clipboard li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-block: 4px; }
+.file-clipboard .file-path { color: var(--muted); }
+.file-clipboard strong { color: var(--fg); }
+.file-size-progress { display: flex; align-items: center; gap: 8px; padding: 10px 18px; color: var(--accent); background: var(--accent-soft); }
 .file-drop-hint { margin: 0; padding: 10px 14px; font-size: var(--t-sm); }
 .file-errors { margin: 4px 0 0; padding-inline-start: 18px; }
 .file-uploads { padding: 8px 14px; border-bottom: 1px solid var(--line); }
-.file-uploads ul { list-style: none; padding: 0; margin: 4px 0 0; max-height: 12rem; overflow: auto; }
+.file-clipboard ul, .file-uploads ul { list-style: none; padding: 0; margin: 4px 0 0; max-height: 12rem; overflow: auto; }
 .file-uploads li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 12px; padding-block: 4px; }
 .file-uploads .el-progress { flex: 0 1 10rem; }
 .file-upload-error { color: var(--bad); }
-.file-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.file-crumbs { display: flex; flex: 1 1 12rem; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .file-crumbs .icon { color: var(--muted); }
 .file-crumbs > span, .file-crumbs > button, .file-name > span, .file-name > button, .file-path { white-space: pre-wrap; overflow-wrap: anywhere; }
 .file-crumbs button:disabled, .file-table button.link:disabled { color: var(--muted); cursor: not-allowed; }
@@ -219,11 +230,17 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
 .file-table tbody tr:hover > .file-name { background: var(--sunken); }
 .file-table tbody tr:last-child > .file-name { border-bottom: 0; }
 .file-table .row-act { gap: 10px; }
-.file-size-unit { display: none; }
+.file-size summary { width: fit-content; padding-block: 4px; color: var(--accent); cursor: pointer; }
+.file-size summary:hover { text-decoration: underline; text-underline-offset: 2px; }
 .file-attribute-label { display: none; }
 .file-pages { justify-content: space-between; align-items: center; }
 .file-path + .el-textarea { margin-top: 8px; }
 @container (width < 36rem) {
+  .file-location { justify-content: space-between; gap: 8px; }
+  .file-crumbs { order: 1; flex-basis: 100%; }
+  .file-path-form { flex-wrap: wrap; justify-content: flex-end; }
+  .file-path-form .el-input { flex-basis: 100%; }
+  .file-toolbar .el-select { margin-inline-start: 0; }
   .file-table { position: relative; display: block; min-width: 0; }
   /* 窄屏只隐藏表头的视觉呈现，保留列标题的语义。 */
   .file-table thead { position: absolute; inset: 0 auto auto 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -238,7 +255,6 @@ td.actions .row-act { display: inline-flex; gap: 4px; align-items: center; }
   .file-table :is(.file-kind, .file-size, .file-time) { grid-row: 2; color: var(--muted); font-size: var(--t-xs); }
   .file-table .file-kind { grid-column: 1; }
   .file-table .file-size { grid-column: 2; white-space: normal; overflow-wrap: anywhere; }
-  .file-size-unit { display: inline; }
   .file-table .file-time { grid-column: 3; text-align: right; }
   .file-table :is(.file-mode, .file-owner) { grid-row: 3; color: var(--muted); font-size: var(--t-xs); }
   .file-table .file-mode { grid-column: 1; }

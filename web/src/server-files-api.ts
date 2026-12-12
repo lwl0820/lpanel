@@ -23,6 +23,7 @@ type WriteResult = { ok: true }
 
 export const serverFiles = {
   list: (path: string) => request<ServerDirectory>(atPath('/list', path)),
+  size: (path: string) => request<{ size: number }>(atPath('/size', path)),
   downloadURL: (path: string) => `/api/v1${atPath('/download', path)}`,
   text: (path: string) => request<{ text: string }>(atPath('/text', path)),
   saveText: (path: string, text: string) => request<WriteResult>(atPath('/text', path), { method: 'PUT', body: JSON.stringify({ text }) }),

@@ -39,6 +39,7 @@ type serverFileEntry struct {
 func (a *App) registerServerFiles() {
 	for pattern, handler := range map[string]http.HandlerFunc{
 		"GET /api/v1/server/files/list":        listServerFiles,
+		"GET /api/v1/server/files/size":        serverDirectorySize,
 		"GET /api/v1/server/files/download":    downloadServerFile,
 		"GET /api/v1/server/files/text":        serverFileText,
 		"PUT /api/v1/server/files/text":        serverFileText,
@@ -89,18 +90,68 @@ func writeServerFileError(w http.ResponseWriter, err error, action string) {
 	}
 }
 
-func listServerFiles(w http.ResponseWriter, r *http.Request) {
+func serverDirectoryPath(w http.ResponseWriter, r *http.Request) string {
 	path := serverFilePath(w, r.URL.Query().Get("path"), true)
 	if path == "" {
-		return
+		return ""
 	}
 	info, err := os.Lstat(path)
 	if err != nil {
 		writeServerFileError(w, err, "读取目录")
-		return
+		return ""
 	}
 	if !info.IsDir() {
 		WriteError(w, http.StatusBadRequest, "not_directory", "只能打开目录")
+		return ""
+	}
+	return path
+}
+
+func serverDirectorySize(w http.ResponseWriter, r *http.Request) {
+	path := serverDirectoryPath(w, r)
+	if path == "" {
+		return
+	}
+	rootMount, err := serverFileMount(path, unix.AT_SYMLINK_NOFOLLOW)
+	if err != nil {
+		writeServerFileError(w, err, "计算目录大小")
+		return
+	}
+	var size int64
+	err = filepath.WalkDir(path, func(child string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if child == path || (!entry.IsDir() && !entry.Type().IsRegular()) {
+			return nil
+		}
+		mount, err := serverFileMount(child, unix.AT_SYMLINK_NOFOLLOW)
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && mount != rootMount {
+			return filepath.SkipDir
+		}
+		if entry.Type().IsRegular() && mount == rootMount {
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			size += info.Size()
+		}
+		return nil
+	})
+	if err != nil {
+		writeServerFileError(w, err, "计算目录大小")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	WriteJSON(w, http.StatusOK, map[string]int64{"size": size})
+}
+
+func listServerFiles(w http.ResponseWriter, r *http.Request) {
+	path := serverDirectoryPath(w, r)
+	if path == "" {
 		return
 	}
 	children, err := os.ReadDir(path)
