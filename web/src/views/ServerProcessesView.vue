@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ElButton } from 'element-plus'
 import ListState from '../components/ListState.vue'
+import FilterField from '../components/FilterField.vue'
+import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import { formatBytes, formatPercent, formatSampleTime } from '../format'
 import { serverMonitor, type MonitorProcess } from '../server-monitor-api'
 import { useMonitorPoll } from '../useMonitorPoll'
 
-const { data: processes, error: processError, loading: processesLoading } = useMonitorPoll(serverMonitor.processes, '暂时无法读取进程用量')
+const { data: processes, error: processError, loading: processesLoading, paused } = useMonitorPoll(serverMonitor.processes, '暂时无法读取进程用量')
 
 const sortColumns = [
   { key: 'cpu_percent', label: 'CPU 使用率', format: formatPercent },
@@ -31,10 +34,12 @@ function sortBy(key: SortKey) {
   sortKey.value = key
 }
 
+const query = ref('')
 const sortedProcesses = computed(() => {
   const key = sortKey.value
   const direction = descending.value ? -1 : 1
-  return [...(processes.value?.processes ?? [])].sort((a: MonitorProcess, b: MonitorProcess) => {
+  const term = query.value.trim().toLowerCase()
+  return (processes.value?.processes ?? []).filter(item => item.name.toLowerCase().includes(term) || String(item.pid).includes(term)).sort((a: MonitorProcess, b: MonitorProcess) => {
     const left = a[key]
     const right = b[key]
     if (left === null) return right === null ? a.pid - b.pid : 1
@@ -45,33 +50,56 @@ const sortedProcesses = computed(() => {
 </script>
 
 <template>
-  <PageHeader title="实时进程" description="点击列标题，可按 CPU、内存或磁盘读写速率排序。">
-    <span v-if="processes && !processError" class="muted">采样于 {{ formatSampleTime(processes.at) }}</span>
-  </PageHeader>
-  <div class="panel">
-    <p v-if="processError" class="panel-b muted" role="status">{{ processError }}</p>
-    <ListState v-else :loading="processesLoading" error="" :empty="!sortedProcesses.length" title="暂无进程">
-      <div class="monitor-process-table" role="region" tabindex="0" aria-label="进程资源用量">
-        <table aria-label="进程资源用量">
-          <thead>
-            <tr>
-              <th scope="col">进程</th>
-              <th scope="col">进程号</th>
-              <th v-for="column in sortColumns" :key="column.key" scope="col"
-                  :aria-sort="sortKey === column.key ? (descending ? 'descending' : 'ascending') : undefined">
-                <button type="button" @click="sortBy(column.key)">{{ column.label }}<span aria-hidden="true">{{ sortKey === column.key ? (descending ? '↓' : '↑') : '↕' }}</span></button>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="process in sortedProcesses" :key="process.pid">
-              <th scope="row">{{ process.name }}</th>
-              <td class="num">{{ process.pid }}</td>
-              <td v-for="column in sortColumns" :key="column.key" class="num">{{ column.format(process[column.key]) }}</td>
-            </tr>
-          </tbody>
-        </table>
+  <div class="page">
+    <PageHeader title="实时进程">
+      <span v-if="processes && !processError" :class="paused ? 'muted' : 'sample-time'">采样于 {{ formatSampleTime(processes.at) }}</span>
+      <router-link class="link" to="/server/monitor">服务器监控<AppIcon name="arrow"/></router-link>
+    </PageHeader>
+    <section class="panel">
+      <div class="panel-h">
+        <FilterField v-model="query" placeholder="搜索进程名或 PID"/>
+        <div v-if="!processError && processes" class="inline">
+          <span class="muted">{{ sortedProcesses.length }} 个进程 · {{ paused ? '已暂停' : '每 5 秒刷新' }}</span>
+          <el-button size="small" @click="paused = !paused">
+            <AppIcon :name="paused ? 'play' : 'pause'"/>{{ paused ? '继续刷新' : '暂停刷新' }}
+          </el-button>
+        </div>
       </div>
-    </ListState>
+      <p v-if="processError" class="panel-b muted" role="alert">{{ processError }}，稍后自动重试。</p>
+      <ListState v-else :loading="processesLoading" error="" :empty="!sortedProcesses.length" :title="query ? '没有匹配的进程' : '暂无进程数据'">
+        <div class="table-scroll" tabindex="0" role="region" aria-label="进程用量">
+          <table>
+            <thead>
+              <tr>
+                <th>进程名</th><th>PID</th>
+                <th v-for="column in sortColumns" :key="column.key" :aria-sort="sortKey === column.key ? descending ? 'descending' : 'ascending' : 'none'">
+                  <button @click="sortBy(column.key)">{{ column.label }} <AppIcon :name="sortKey === column.key ? 'up' : 'sort'" :class="{ descending: sortKey === column.key && descending }"/></button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="item in sortedProcesses" :key="item.pid">
+                <td><strong>{{ item.name }}</strong></td><td class="mono">{{ item.pid }}</td>
+                <td v-for="column in sortColumns" :key="column.key">{{ column.format(item[column.key]) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ListState>
+    </section>
   </div>
 </template>
+
+<style scoped>
+.table-scroll { max-height: calc(100dvh - 242px); min-height: 240px; }
+table { white-space: nowrap; }
+th:not(:first-child), td:not(:first-child) { text-align: right; }
+th { position: sticky; top: 0; z-index: 1; }
+th button { font-weight: 550; padding-block: 6px; }
+th[aria-sort]:not([aria-sort=none]) button, button:hover { color: var(--accent); }
+th:first-child, td:first-child { position: sticky; left: 0; border-right: 1px solid var(--line); max-width: 30vw; overflow: hidden; text-overflow: ellipsis; }
+th:first-child { z-index: 2; }
+td:first-child { background: var(--surface); }
+.descending { transform: rotate(180deg); }
+td { padding-block: 11px; }
+</style>

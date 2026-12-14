@@ -2,8 +2,14 @@
 import { icons, type IconName } from '../icons'
 defineProps<{ name: IconName | 'logo' }>()
 </script>
+
 <template>
-  <svg v-if="name === 'logo'" class="icon logo" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="7" fill="var(--accent)"/><path d="M8 7v12h10" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  <!-- v-html 只渲染 icons.ts 中的常量 -->
-  <svg v-else class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="icons[name]"/>
+  <svg v-if="name === 'logo'" class="icon logo" viewBox="0 0 32 32" aria-hidden="true">
+    <path fill="#08775f" d="M2 8 15 1 28 8 15 15Z"/>
+    <path fill="#14ad85" d="M2 12 15 19 28 12V18L15 25 2 18Z"/>
+    <path fill="#064b41" d="M2 21 15 28 28 21V25L15 32 2 25Z"/>
+  </svg>
+  <svg v-else class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" :stroke-width="name === 'more' ? 3.5 : 1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path :d="icons[name]"/>
+  </svg>
 </template>

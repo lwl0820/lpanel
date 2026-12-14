@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, reactive, ref, useId, watch } from 'vue'
-import type { FormInstance, FormRules } from 'element-plus'
+import {
+  ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem,
+  ElInput, ElOption, ElOptionGroup, ElRadioButton, ElRadioGroup, ElSelect,
+  ElSwitch, type FormInstance, type FormRules,
+} from 'element-plus'
 import type { Operation } from '../api'
 import { domains, isWildcardHostname, panelLoginURL, type Binding, type HTTP2Mode } from '../domain-api'
 import { projects, type Project, type ProjectBindingTarget, type ProjectRuntimePorts } from '../projects-api'
@@ -211,7 +215,7 @@ async function submit() {
 </script>
 <template>
   <el-dialog v-model="open" :title="binding ? `编辑 ${binding.domain}` : preset ? `为 ${preset.name} 绑定域名` : '绑定域名'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" append-to-body>
-    <el-form :id="formId" ref="formRef" :model="form" :rules="rules" label-position="top" class="dialog-form" @submit.prevent="submit">
+    <el-form :id="formId" ref="formRef" :model="form" :rules="rules" label-position="top" class="dialog-form" scroll-to-error @submit.prevent="submit">
       <el-form-item label="域名" prop="domain">
         <el-input v-model="form.domain" placeholder="例如 blog.example.com" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" :aria-describedby="domainHintId"/>
         <span :id="domainHintId" class="hint">请先将域名解析到本服务器。<template v-if="wildcardSite">通配符主机名仅支持 HTTP。</template></span>

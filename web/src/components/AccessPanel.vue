@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
 import { APIError } from '../api'
 import { domains, panelLoginURL, type Access } from '../domain-api'
 import { errorText } from '../format'
+import ListState from './ListState.vue'
 import AppIcon from './AppIcon.vue'
 const access = ref<Access | null>(null)
 const loading = ref(true)
@@ -60,25 +61,43 @@ async function copyAddress() {
 }
 </script>
 <template>
-  <section class="panel">
-    <div class="panel-h"><h2>访问与证书</h2></div>
-    <div v-if="loading" class="state" role="status"><span class="spin"></span><span>正在加载…</span></div>
-    <div v-else-if="loadError" class="panel-b form" role="alert"><el-alert :title="loadError" type="error" :closable="false" show-icon/><div><el-button @click="load"><AppIcon name="refresh"/>重试</el-button></div></div>
-    <div v-else-if="access" class="panel-b form">
-      <dl class="kv">
-        <dt>登录地址</dt><dd><a ref="addressLink" :href="url" class="link mono">{{ url }}</a> <el-button text size="small" native-type="button" @click="copyAddress">复制登录地址</el-button></dd>
-        <dt>面板域名</dt><dd><template v-if="access.panel_domain">{{ access.panel_domain }} <span class="muted">· 在“<RouterLink to="/domains" class="link">域名与证书</RouterLink>”中修改</span></template><RouterLink v-else to="/domains" class="link">去绑定面板域名</RouterLink></dd>
-        <dt>证书账户</dt><dd><RouterLink to="/domains/acme-accounts" class="link">ACME 账户管理</RouterLink></dd>
-      </dl>
-      <el-form label-position="top" :disabled="saving" @submit.prevent="saveLoginPath">
-        <el-form-item label="登录路径" :validate-status="pathError ? 'error' : ''">
-          <span :id="hintId" class="hint">例如 /abcdef。留空时直接访问面板地址即可登录。</span>
-          <el-input ref="pathInput" v-model="loginPath" name="login_path" placeholder="/abcdef" autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false" :aria-describedby="pathError ? `${hintId} ${pathErrorId}` : hintId" :aria-invalid="!!pathError" @update:model-value="pathError = ''"/>
-          <span v-if="pathError" :id="pathErrorId" class="err-line">{{ pathError }}</span>
-        </el-form-item>
-        <el-form-item v-if="saveError"><el-alert :title="saveError" type="error" :closable="false" show-icon/></el-form-item>
-        <el-button native-type="submit" type="primary" :loading="saving">保存登录路径</el-button>
-      </el-form>
+  <ListState :loading="loading" :error="loadError" @retry="load">
+    <div v-if="access" class="settings-grid">
+      <section class="summary-box">
+        <h2><AppIcon name="link"/>登录地址</h2>
+        <a ref="addressLink" :href="url" class="text-link mono">{{ url }}</a>
+        <el-button @click="copyAddress"><AppIcon name="copy"/>复制登录地址</el-button>
+      </section>
+      <div class="page">
+        <section class="panel">
+          <div class="panel-h"><h2>登录入口</h2></div>
+          <el-form class="panel-b" label-position="top" :disabled="saving" @submit.prevent="saveLoginPath">
+            <el-form-item label="登录路径" :validate-status="pathError ? 'error' : ''">
+              <el-input ref="pathInput" v-model="loginPath" name="login_path" class="mono-input" placeholder="/abcdef"
+                autocomplete="off" autocapitalize="none" autocorrect="off" :spellcheck="false"
+                :aria-describedby="pathError ? hintId + ' ' + pathErrorId : hintId" :aria-invalid="!!pathError" @update:model-value="pathError = ''"/>
+              <span :id="hintId" class="hint">例如 /abcdef。留空时直接访问面板地址即可登录。</span>
+              <span v-if="pathError" :id="pathErrorId" class="err-line" role="alert">{{ pathError }}</span>
+            </el-form-item>
+            <el-form-item v-if="saveError"><el-alert :title="saveError" type="error" :closable="false" show-icon/></el-form-item>
+            <el-button native-type="submit" type="primary" :loading="saving">保存登录路径</el-button>
+          </el-form>
+        </section>
+        <section class="panel panel-b">
+          <div class="setting-line">
+            <div><b>面板域名</b><p class="sub">{{ access.panel_domain || '尚未绑定' }}</p></div>
+            <router-link to="/domains" class="link">{{ access.panel_domain ? '域名与证书' : '去绑定面板域名' }}<AppIcon name="chevron"/></router-link>
+          </div>
+          <div class="setting-line">
+            <div><b>证书账户</b><p class="sub">管理申请 HTTPS 证书时使用的账户。</p></div>
+            <router-link to="/domains/acme-accounts" class="link">ACME 账户管理<AppIcon name="chevron"/></router-link>
+          </div>
+        </section>
+      </div>
     </div>
-  </section>
+  </ListState>
 </template>
+
+<style scoped>
+.summary-box a { display: block; font-size: 16px; margin: 18px 0; color: var(--ink); }
+</style>

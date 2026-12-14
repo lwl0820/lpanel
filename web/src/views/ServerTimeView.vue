@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElOption, ElSelect, ElSwitch } from 'element-plus'
 import type { Operation } from '../api'
 import { serverTime as timeAPI, type ServerTimeStatus } from '../server-time-api'
 import { errorText } from '../format'
 import { waitOperation } from '../operation'
 import ListState from '../components/ListState.vue'
+import AppIcon from '../components/AppIcon.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import PageHeader from '../components/PageHeader.vue'
 
@@ -116,70 +118,72 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <PageHeader title="时区与时间同步" description="查看服务器当地时间，设置时区和自动校时。"/>
-
-  <ListState :loading="loading" :error="status ? '' : loadError" @retry="loadStatus">
-    <template v-if="status">
-      <el-alert v-if="loadError" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
-      <section class="panel" aria-labelledby="server-clock-title">
-        <div class="panel-h"><h2 id="server-clock-title">服务器时间</h2></div>
-        <div class="panel-b server-time-settings">
-          <dl class="kv">
-            <dt>当地时间</dt>
-            <dd>
-              <time class="server-clock" :datetime="status.server_time">
-                {{ status.server_time.slice(0, 19).replace('T', ' ') }}
-              </time>
-            </dd>
-            <dt>当前时区</dt><dd>{{ status.timezone || '未知' }}</dd>
-          </dl>
-
-          <el-form label-position="top" @submit.prevent="saveTimezone">
-            <el-form-item label="更换时区" for="server-time-zone">
-              <div class="server-time-controls">
-                <el-select id="server-time-zone" v-model="timezone" name="timezone" filterable
-                  placeholder="选择或搜索时区" :disabled="submitting || !!loadError || !zones?.length"
-                  :loading="!zones && !zonesError">
-                  <el-option v-for="zone in zones" :key="zone" :label="zone" :value="zone"/>
-                </el-select>
-                <el-button native-type="submit" type="primary"
-                  :disabled="submitting || !!loadError || !zones?.length || !timezone || timezone === status.timezone">保存时区</el-button>
+  <div class="page">
+    <PageHeader title="时区与时间同步"/>
+    <ListState :loading="loading" :error="status ? '' : loadError" @retry="loadStatus">
+      <template v-if="status">
+        <el-alert v-if="loadError" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
+        <OperationBanner :operation="operation" label="同步时间" @close="operation = null"/>
+        <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
+        <p v-if="result" class="banner ok" role="status"><AppIcon name="check"/>{{ result }}</p>
+        <div class="settings-grid">
+          <section class="summary-box">
+            <h2><AppIcon name="clock"/>服务器当地时间</h2>
+            <time :datetime="status.server_time">
+              <strong>{{ status.server_time.slice(11,19) }}</strong>
+              {{ status.server_time.slice(0,10) }} · {{ status.timezone || '时区未知' }}
+            </time>
+            <span class="sync-state">
+              <AppIcon :name="status.synchronized ? 'check' : 'info'"/>
+              {{ status.synchronized === null ? '同步状态未知' : status.synchronized ? '已同步' : '未同步' }}
+            </span>
+          </section>
+          <div class="page">
+            <section class="panel">
+              <div class="panel-h"><h2>服务器时区</h2></div>
+              <el-form label-position="top" class="panel-b" @submit.prevent="saveTimezone">
+                <el-form-item label="更换时区" for="server-time-zone">
+                  <el-select id="server-time-zone" v-model="timezone" name="timezone" filterable placeholder="选择或搜索时区"
+                    :disabled="submitting || !!loadError || !zones?.length" :loading="!zones && !zonesError">
+                    <el-option v-for="zone in zones" :key="zone" :label="zone" :value="zone"/>
+                  </el-select>
+                </el-form-item>
+                <div v-if="zonesError" class="banner bad">
+                  <p class="txt" role="alert">{{ zonesError }}</p><button type="button" class="link" @click="loadZones">重新加载时区</button>
+                </div>
+                <el-button v-else native-type="submit" type="primary" :disabled="submitting || !!loadError || !zones?.length || !timezone || timezone === status.timezone">保存时区</el-button>
+              </el-form>
+            </section>
+            <section class="panel">
+              <div class="panel-h"><h2>时间同步</h2></div>
+              <div class="panel-b">
+                <div class="setting-line">
+                  <div>
+                    <b>自动校时</b>
+                    <span class="sub">{{ status.auto_sync === null ? (status.can_set_auto ? '状态未知' : '不可用') : status.auto_sync ? '已开启' : '已关闭' }}</span>
+                  </div>
+                  <el-switch v-if="status.auto_sync !== null || status.can_set_auto" :model-value="status.auto_sync === true" aria-label="自动校时"
+                    :disabled="submitting || !!loadError || !status.can_set_auto || status.auto_sync === null" @change="setAuto"/>
+                </div>
+                <div class="setting-line">
+                  <div>
+                    <b>手动校时</b>
+                    <p v-if="status.message" class="sub">{{ status.message }}</p>
+                    <p v-else-if="!status.can_sync_now" class="sub">当前无法立即同步。</p>
+                  </div>
+                  <el-button :disabled="submitting || !!loadError || !status.can_sync_now" @click="syncNow"><AppIcon name="refresh"/>立即同步</el-button>
+                </div>
               </div>
-            </el-form-item>
-            <div v-if="zonesError">
-              <p role="alert">{{ zonesError }}</p>
-              <el-button @click="loadZones">重新加载时区</el-button>
-            </div>
-          </el-form>
-        </div>
-      </section>
-
-      <section class="panel" aria-labelledby="server-sync-title">
-        <div class="panel-h"><h2 id="server-sync-title">时间同步</h2></div>
-        <div class="panel-b server-time-settings">
-          <dl class="kv">
-            <dt>自动校时</dt>
-            <dd class="server-time-controls">
-              <el-switch v-if="status.auto_sync !== null || status.can_set_auto"
-                :model-value="status.auto_sync === true" aria-label="自动校时"
-                :disabled="submitting || !!loadError || !status.can_set_auto || status.auto_sync === null"
-                @change="setAuto"/>
-              <span>{{ status.auto_sync === null ? (status.can_set_auto ? '状态未知' : '不可用') : status.auto_sync ? '已开启' : '已关闭' }}</span>
-            </dd>
-            <dt>同步状态</dt>
-            <dd>{{ status.synchronized === null ? '未知' : status.synchronized ? '已同步' : '未同步' }}</dd>
-          </dl>
-          <p v-if="status.message" class="muted">{{ status.message }}</p>
-          <p v-else-if="!status.can_sync_now" class="muted">当前无法立即同步。</p>
-          <div>
-            <el-button :disabled="submitting || !!loadError || !status.can_sync_now"
-              @click="syncNow">立即同步</el-button>
+            </section>
           </div>
         </div>
-      </section>
-      <OperationBanner :operation="operation" label="同步时间" @close="operation = null"/>
-      <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
-      <div role="status"><p v-if="result" class="banner ok">{{ result }}</p></div>
-    </template>
-  </ListState>
+      </template>
+    </ListState>
+  </div>
 </template>
+
+<style scoped>
+time { display: block; margin: 24px 0; overflow-wrap: anywhere; }
+time strong { display: block; font-size: clamp(32px,3.6vw,50px); letter-spacing: -1.5px; line-height: 1.3; margin-bottom: 6px; }
+.sync-state { display: flex; align-items: center; gap: 7px; color: var(--summary-text); font-size: 13px; }
+</style>

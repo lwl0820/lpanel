@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, useId, watch } from 'vue'
+import { ElAlert, ElButton, ElDialog, ElForm } from 'element-plus'
 import type { Operation } from '../api'
 import { certificateActionLabel } from '../cert'
 import { domains, panelLoginURL, type Binding } from '../domain-api'
@@ -49,7 +50,7 @@ async function submit() {
 <template>
   <el-dialog v-model="open" :title="binding ? certificateActionLabel(binding) : '申请证书'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" append-to-body>
     <el-form v-if="open && binding" :id="formId" label-position="top" class="dialog-form" :disabled="saving" @submit.prevent="submit">
-      <p class="hint">域名：{{ binding.domain }}</p>
+      <div class="banner info"><b>{{ binding.domain }}</b></div>
       <AcmeAccountSelect v-model="accountId" :preferred-id="binding.certificate_account_id"/>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
     </el-form>

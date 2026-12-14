@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElSwitch, ElMessage, ElMessageBox } from 'element-plus'
 import { upgrades, type UpgradeState } from '../upgrade-api'
 import type { Operation } from '../api'
 import { errorText, formatTime } from '../format'
@@ -64,38 +64,57 @@ async function poll(id: string) {
 }
 </script>
 <template>
-  <section class="panel">
-    <div class="panel-h"><h2>面板升级</h2><span v-if="state?.available" class="pill run">有新版本</span></div>
-    <div v-if="loading" class="state" role="status"><span class="spin"></span><span>正在加载…</span></div>
-    <template v-else>
-      <div class="panel-b form">
-        <div v-if="operation && running()" class="banner run" role="status"><span class="spin"></span><span class="txt">{{ reconnecting ? '正在重新连接面板，升级结果将在连接恢复后显示…' : operation.status === 'queued' ? '升级已提交，排队中…' : '正在升级，面板可能暂时断开连接…' }}</span></div>
-        <div v-else-if="operation?.status === 'success'" class="banner ok" role="status"><AppIcon name="check"/><span class="txt">升级完成，刷新页面以使用新版本。</span><el-button size="small" @click="refreshPage">刷新面板</el-button></div>
-        <div v-else-if="operation?.status === 'failed'" class="banner bad" role="alert"><AppIcon name="alert"/><span class="txt"><b>升级失败</b>{{ operation.error }}</span></div>
-        <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
-        <dl v-if="state" class="kv">
-          <dt>当前版本</dt><dd>{{ state.current }}</dd>
-          <dt>最新版本</dt><dd><template v-if="state.latest">{{ state.latest }}</template><span v-else class="muted">尚未检查</span></dd>
-          <dt>上次检查</dt><dd><template v-if="state.checked_at">{{ formatTime(state.checked_at) }}</template><span v-else class="muted">—</span></dd>
+  <div v-if="loading" class="panel panel-b" role="status">正在读取版本…</div>
+  <div v-else class="page">
+    <div v-if="operation && running()" class="banner run" role="status">
+      <AppIcon class="spin" name="refresh"/>
+      <span class="txt">{{ reconnecting ? '正在重新连接面板，连接恢复后会显示升级结果。' : operation.status === 'queued' ? '升级已提交，排队中…' : '正在升级，面板可能暂时断开连接…' }}</span>
+    </div>
+    <div v-else-if="operation?.status === 'success'" class="banner ok" role="status">
+      <AppIcon name="check"/><span class="txt">升级完成，刷新页面以使用新版本。</span><el-button size="small" @click="refreshPage">刷新面板</el-button>
+    </div>
+    <div v-else-if="operation?.status === 'failed'" class="banner bad" role="alert"><AppIcon name="alert"/>升级失败 · {{ operation.error }}</div>
+    <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon/>
+    <el-alert v-else-if="state && !state.repository" title="请先配置公开发布仓库，再检查更新。" type="info" :closable="false"/>
+    <el-alert v-else-if="state?.error" :title="state.error" type="warning" :closable="false"/>
+    <div v-if="state" class="settings-grid">
+      <section class="summary-box">
+        <h2><AppIcon name="logo"/>当前版本</h2>
+        <strong>{{ state.current }}</strong>
+        <dl class="kv">
+          <dt>最新版本</dt><dd>{{ state.latest || '尚未检查' }}</dd>
+          <dt>上次检查</dt><dd>{{ state.checked_at ? formatTime(state.checked_at) : '—' }}</dd>
         </dl>
-        <div class="field">
-          <label for="repo">发布仓库</label>
-          <div class="inline"><el-input id="repo" v-model="repository" class="mono-input" placeholder="owner/repo" spellcheck="false" @keydown.enter.prevent="save"/><el-button :loading="pending === 'save'" :disabled="!!pending" @click="save">保存</el-button></div>
-          <span class="hint">从该 GitHub 仓库的 Releases 检查新版本。</span>
+        <div class="actions">
+          <el-button :loading="pending === 'check'" :disabled="!state.repository || !!pending || running()" @click="check"><AppIcon v-if="pending !== 'check'" name="refresh"/>检查更新</el-button>
+          <el-button v-if="state.available" type="primary" :loading="pending === 'install' || running()" :disabled="!!pending" @click="install">升级到 {{ state.latest }}</el-button>
         </div>
-        <div v-if="state" class="field">
-          <label for="panel-auto-update">自动更新</label>
-          <el-switch id="panel-auto-update" :model-value="state.auto_update"
-            :loading="pending === 'auto-update'" :disabled="!!pending" @change="setAutoUpdate"/>
-          <span class="hint">开启后，面板会在后台检查时自动安装可用的新正式版。</span>
+      </section>
+      <section class="panel">
+        <div class="panel-h"><h2>更新设置</h2></div>
+        <div class="panel-b">
+          <el-form label-position="top" @submit.prevent="save">
+            <el-form-item label="发布仓库" for="repo">
+              <el-input id="repo" v-model="repository" class="mono-input" placeholder="owner/repo" spellcheck="false"/>
+              <span class="hint">从该 GitHub 仓库的 Releases 检查新版本。</span>
+            </el-form-item>
+            <el-button native-type="submit" type="primary" :loading="pending === 'save'" :disabled="!!pending">保存仓库</el-button>
+          </el-form>
         </div>
-        <el-alert v-if="state && !state.repository" title="请先配置公开发布仓库，再检查更新。" type="info" :closable="false"/>
-        <el-alert v-else-if="state?.error && !error" :title="state.error" type="warning" :closable="false"/>
-      </div>
-      <div class="panel-f">
-        <el-button :loading="pending === 'check'" :disabled="!state?.repository || !!pending || running()" @click="check"><AppIcon v-if="pending !== 'check'" name="refresh"/>检查更新</el-button>
-        <el-button v-if="state?.available" type="primary" :loading="pending === 'install' || running()" :disabled="!!pending" @click="install">升级到 {{ state.latest }}</el-button>
-      </div>
-    </template>
-  </section>
+        <div class="setting-line panel-f">
+          <div>
+            <label for="panel-auto-update"><b>自动更新</b></label>
+            <p class="hint">开启后，面板在后台检查时会自动安装可用的新正式版。</p>
+          </div>
+          <el-switch id="panel-auto-update" :model-value="state.auto_update" :loading="pending === 'auto-update'" :disabled="!!pending" @change="setAutoUpdate"/>
+        </div>
+      </section>
+    </div>
+    <div v-else><el-button @click="load">重试</el-button></div>
+  </div>
 </template>
+
+<style scoped>
+strong { display: block; font-size: 28px; margin: 12px 0; overflow-wrap: anywhere; }
+.kv { gap: 10px 16px; margin-bottom: 24px; }
+</style>

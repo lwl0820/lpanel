@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, useId, watch } from 'vue'
+import {
+  ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem,
+  ElInput, ElMessage, ElMessageBox, type FormInstance, type FormRules,
+} from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { sites, type Site } from '../sites-api'
 import { domains, isWildcardHostname, type Binding } from '../domain-api'
 import { useOperation } from '../useOperation'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
+import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListState from '../components/ListState.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
@@ -32,12 +36,18 @@ async function load(pendingBindings: Binding[] = []) {
     loading.value = false
   }
 }
-// 概览“开始使用”跳转时带 ?new=1，直接打开新建
+// 概览跳转时带 ?new=1，直接打开新建
 const route = useRoute()
 const router = useRouter()
 onMounted(() => { void load(); if (route.query.new) { edit(); void router.replace('/sites') } })
 async function reload() { loading.value = true; await load() }
 const domainsOf = (id: string) => bindings.value.filter(b => b.kind === 'site' && b.resource_id === id)
+const query = ref('')
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return items.value.filter(item => [item.identifier, item.directory, item.note, ...domainsOf(item.id).map(b => b.domain)]
+    .some(value => value.toLowerCase().includes(term)))
+})
 async function remove(item: Site) {
   try { await ElMessageBox.confirm('删除网站将解除域名绑定，服务器上的内容目录会保留。', `删除 ${item.identifier}`, { type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }) } catch { return }
   busy.value = true
@@ -148,41 +158,47 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
 }
 </script>
 <template>
-  <PageHeader title="静态网站" description="直接托管服务器目录中的网页文件。">
-    <el-button :disabled="busy || loading" @click="reload"><AppIcon name="refresh"/>刷新</el-button>
-    <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button>
-  </PageHeader>
-  <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-  <RouterLink v-if="operation?.status === 'failed'" to="/domains">前往域名与证书重试</RouterLink>
-  <div class="panel">
-    <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="sites" title="还没有静态网站" description="创建网站后，把网页文件放到网站目录。" @retry="reload">
-      <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button></template>
-      <div class="tbl-wrap">
-        <table class="rtable site-table">
-          <thead><tr><th>网站</th><th>目录</th><th>类型</th><th><span class="sr">操作</span></th></tr></thead>
-          <tbody>
-            <tr v-for="item in items" :key="item.id">
-              <td class="first">
-                <span class="name">{{ item.identifier }}</span>
-                <span v-for="b in domainsOf(item.id)" :key="b.id" class="sub">
-                  <template v-if="isWildcardHostname(b.domain)">{{ b.domain }} · 仅 HTTP</template>
-                  <template v-else>
-                    <a :href="`${b.certificate_status === 'enabled' ? 'https' : 'http'}://${b.domain}`" target="_blank" rel="noopener">{{ b.domain }}</a>
-                    <span v-if="b.certificate_status === 'enabled'"> · HTTPS</span>
-                    <span v-else-if="b.certificate_status === 'failed'"> · 证书申请失败</span>
-                    <span v-if="b.certificate_error" class="err-line">{{ b.certificate_error }}</span>
-                  </template>
-                </span>
-                <span v-if="!domainsOf(item.id).length" class="sub">未绑定域名</span>
-              </td>
-              <td data-label="目录" class="mono">{{ item.directory }}</td>
-              <td data-label="类型"><span class="tag">{{ item.spa ? '单页应用' : '普通网站' }}</span></td>
-              <td class="actions"><span class="row-act"><el-button size="small" :disabled="busy" @click="edit(item)"><AppIcon name="edit"/>编辑</el-button><RowMenu :items="menu(item)" :label="item.identifier" :disabled="busy"/></span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
+  <div class="page">
+    <PageHeader title="静态网站">
+      <FilterField v-if="items.length" v-model="query" placeholder="搜索网站、目录或域名"/>
+      <el-button title="刷新" aria-label="刷新网站" :disabled="busy || loading" @click="reload"><AppIcon name="refresh"/></el-button>
+      <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button>
+    </PageHeader>
+    <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
+    <div :class="{ panel: loading || loadError || !items.length }">
+      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="sites" title="还没有静态网站" description="指定服务器上的网页目录，或新建网站后再上传文件。" @retry="reload">
+        <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button></template>
+        <p v-if="!visible.length" class="no-match">没有匹配的网站</p>
+        <div class="collection">
+          <article v-for="item in visible" :key="item.id" class="panel">
+            <header>
+              <div class="tile"><AppIcon name="sites"/></div>
+              <div><h2>{{ item.identifier }}</h2><span class="sub">{{ item.spa ? '单页应用' : '普通网站' }}</span></div>
+              <RowMenu :items="menu(item)" :label="item.identifier + ' 更多操作'" :disabled="busy"/>
+            </header>
+            <div class="panel-b">
+              <p v-if="item.note" class="note">{{ item.note }}</p>
+              <div v-for="b in domainsOf(item.id)" :key="b.id" class="site-domain">
+                <template v-if="isWildcardHostname(b.domain)">{{ b.domain }} <span class="tag">仅 HTTP</span></template>
+                <template v-else>
+                  <a :href="(b.certificate_status === 'enabled' ? 'https' : 'http') + '://' + b.domain" class="text-link" target="_blank" rel="noopener">{{ b.domain }} <AppIcon name="external"/></a>
+                  <span v-if="b.certificate_status === 'enabled'" class="tag ok">HTTPS</span>
+                  <span v-else-if="b.certificate_status === 'failed'" class="tag bad">证书申请失败</span>
+                  <span v-if="b.certificate_error" class="err-line">{{ b.certificate_error }}</span>
+                </template>
+              </div>
+              <button v-if="!domainsOf(item.id).length" class="link" :disabled="busy" @click="bind(item)"><AppIcon name="plus"/>绑定域名</button>
+            </div>
+            <footer>
+              <router-link class="directory" :to="{ path: '/server/files', query: { path: item.directory } }" :title="'打开目录 ' + item.directory">
+                <AppIcon name="folder"/><span class="mono">{{ item.directory }}</span>
+              </router-link>
+              <el-button size="small" :disabled="busy" @click="edit(item)">编辑</el-button>
+            </footer>
+          </article>
+        </div>
+      </ListState>
+    </div>
   </div>
   <el-dialog v-model="editor" :title="editorTitle" class="site-editor" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" append-to-body>
     <el-form id="site-form" ref="formRef" :model="form" :rules="rules" :disabled="saving" :validate-on-rule-change="false" label-position="top" class="dialog-form" scroll-to-error novalidate @submit.prevent="save">
@@ -231,3 +247,12 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
   </el-dialog>
   <BindDomainDialog v-model:open="binding" :preset="preset" @done="bound"/>
 </template>
+
+<style scoped>
+.site-domain { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding-block: 4px; }
+.site-domain .icon { height: 14px; width: 14px; }
+.note { white-space: pre-wrap; margin-bottom: 10px; }
+.directory { min-width: 0; flex: 1; display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.directory:hover { color: var(--accent); }
+.directory .mono { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>

@@ -6,24 +6,25 @@
 ## 目录
 ```
 web/src/
-├── main.ts              createApp + router + Element Plus（zhCn）
-├── App.vue              登录检查、登录卡片、外框（侧栏 / 手机底部标签栏）、<RouterView>、document.title
-├── router.ts            路由与页面标题；router.test.ts
-├── style.css            :root 设计变量、Element Plus 变量映射、所有共用 class
+├── main.ts              按需导入 Element Plus 样式，初始化主题、路由和应用
+├── App.vue              会话、登录、验证码、中文语言包、路由视图和页面标题
+├── router.ts            路由与页面标题，配有 router.test.ts
+├── style.css            深浅配色、Element Plus 变量映射、公共布局与控件样式
+├── theme.ts             读取浏览器外观偏好并切换主题
 ├── api.ts               request()、auth、Operation 类型
 ├── *-api.ts             按后端模块封装：projects-api、sites-api、domain-api、upgrade-api
 ├── operation.ts         waitOperation() 轮询（纯函数，有测试）
 ├── useOperation.ts      页面内长操作状态，基于 waitOperation
+├── useMonitorPoll.ts    主机用量、磁盘和进程的实时轮询
 ├── cert.ts              证书状态、剩余天数、概览待处理事项（纯函数，有测试）
 ├── format.ts            时间 / 日期 / 错误文字（纯函数，有测试）
 ├── icons.ts             AppIcon 使用的 SVG 路径
-├── components/          AppIcon、PageHeader、ListState、RowMenu、CertPill、OperationBanner、
-│                        BindDomainDialog、LoginCard、AccessPanel、UpgradePanel
-└── views/               每个路由一个文件：Overview、Projects、Sites、Domains、Settings
+├── components/          登录、工作区导航、监控图表、资源操作、设置面板等组件
+└── views/               各路由页面，包括概览、应用与网站、主机配置和面板设置
 ```
 
 ## 模块组织
-- 新页面：新增 `views/XxxView.vue`，在 `router.ts` 加路由和 `meta.title`，在 `App.vue` 的导航数组加一项。
+- 新增页面时，在 `views/XxxView.vue` 写页面，在 `router.ts` 加路由和 `meta.title`。主导航入口放入 `WorkspaceShell.vue` 的 `groups`，仅需搜索访问的子页面放入 `pages`。
 - 页面专用的对话框和抽屉留在该页面。多个页面共用的界面，或有独立职责的界面区域，可移到 `components/`。
 - 共用的计算、格式化和轮询等纯逻辑放在 `.ts` 模块。Vitest 在 Node.js 环境运行，纯逻辑模块应可独立测试。按实际回归风险补充 `*.test.ts`。
 - 界面调整集中在页面和组件。接口变化时同步更新对应的 `*-api.ts` 与调用方。

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElButton, ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute, useRouter } from 'vue-router'
 import type { Operation } from '../api'
 import { acme, type ACMEAccount } from '../acme-api'
 import { domains, isWildcardHostname, type Binding } from '../domain-api'
@@ -11,6 +12,7 @@ import { certificateActionLabel, certState, daysLeft } from '../cert'
 import { useOperation } from '../useOperation'
 import { errorText, formatDate } from '../format'
 import AppIcon from '../components/AppIcon.vue'
+import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListState from '../components/ListState.vue'
 import CertPill from '../components/CertPill.vue'
@@ -42,7 +44,15 @@ async function load() {
     now.value = new Date()
   } catch (e) { loadError.value = errorText(e, '读取域名失败') } finally { loading.value = false }
 }
-onMounted(load)
+const route = useRoute()
+const router = useRouter()
+onMounted(async () => {
+  await load()
+  if (route.query.new === '1' && !loadError.value) {
+    edit()
+    void router.replace('/domains')
+  }
+})
 async function reload() { loading.value = true; await load() }
 const KIND = { panel: '面板', project: '编排项目', site: '静态网站', program: '程序' }
 function target(b: Binding) {
@@ -60,6 +70,24 @@ function target(b: Binding) {
   const site = siteList.value.find(s => s.id === b.resource_id)
   return { name: site?.identifier ?? '已删除的网站', detail: b.directory || site?.directory || '' }
 }
+const query = ref('')
+const filter = ref('全部')
+const rows = computed(() => items.value.map(binding => {
+  const days = daysLeft(binding.expires_at, now.value)
+  const remaining = days === null ? '' : days < 0 ? '已过期' : days === 0 ? '不足 24 小时' : '剩余 ' + days + ' 天'
+  const state = certState(binding, now.value)
+  const needsAction = state === 'failed' || state === 'expiring' || state === 'expired'
+  return { binding, remaining, target: target(binding), state, needsAction }
+}))
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return rows.value.filter(({ binding, state, target, needsAction }) => {
+    if (filter.value === '待处理' && !needsAction) return false
+    if (filter.value === '已启用' && binding.certificate_status !== 'enabled') return false
+    if (filter.value === '未启用' && state !== 'disabled') return false
+    return [binding.domain, target.name, target.detail].some(value => value.toLowerCase().includes(term))
+  })
+})
 function certificateAccount(b: Binding) {
   const account = accountsById.value.get(b.certificate_account_id ?? '')
   return account ? `${account.name} · ${account.provider_name}` : ''
@@ -102,38 +130,74 @@ async function done(result: BindResult) {
 }
 </script>
 <template>
-  <PageHeader title="域名与证书" description="把域名指向面板、项目、程序或网站，并自动申请 HTTPS 证书。证书到期前 30 天会标记提醒。">
-    <el-button @click="$router.push('/domains/acme-accounts')"><AppIcon name="cert"/>ACME 账户管理</el-button>
-    <el-button :disabled="busy || loading" @click="reload"><AppIcon name="refresh"/>刷新</el-button>
-    <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button>
-  </PageHeader>
-  <div v-if="accessURL" class="banner info" role="status">
-    <AppIcon name="link"/><span class="txt">面板访问地址已变更，证书生效后请使用新地址：<a :href="accessURL" class="mono">打开面板新地址 {{ accessURL }}</a></span>
-    <button type="button" class="icon-btn" aria-label="关闭" title="关闭" @click="accessURL = ''"><AppIcon name="x"/></button>
-  </div>
-  <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-  <div class="panel">
-    <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="domains" title="还没有绑定域名" description="先把域名的 DNS 解析到本服务器，再在这里绑定。" @retry="reload">
-      <template #empty-action><el-button type="primary" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button></template>
-      <div class="tbl-wrap">
-        <table class="rtable">
-          <thead><tr><th>域名</th><th>指向</th><th>证书</th><th>到期时间</th><th><span class="sr">操作</span></th></tr></thead>
-          <tbody>
-            <tr v-for="b in items" :key="b.id">
-              <td class="first"><span class="name">{{ b.domain }}</span><span class="sub"><span class="tag">{{ KIND[b.kind] }}</span></span></td>
-              <td data-label="指向">{{ target(b).name }}<span v-if="target(b).detail" :class="['muted', { mono: b.kind === 'site' }]"> · {{ target(b).detail }}</span></td>
-              <td data-label="证书">
-                <span v-if="isWildcardHostname(b.domain)" class="tag">仅 HTTP</span>
-                <span v-else><CertPill :state="certState(b, now)"/><span v-if="b.certificate_account_id" class="sub">{{ certificateAccount(b) }}</span><span v-if="b.certificate_error" class="err-line">{{ b.certificate_error }}</span></span>
-              </td>
-              <td data-label="到期" class="num"><template v-if="b.expires_at && b.certificate_status !== 'failed' && daysLeft(b.expires_at, now) !== null">{{ formatDate(b.expires_at) }}<span class="sub">剩 {{ daysLeft(b.expires_at, now) }} 天</span></template><span v-else class="muted">—</span></td>
-              <td class="actions"><span class="row-act"><RowMenu :items="menu(b)" :label="b.domain" :disabled="busy"/></span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
+  <div class="page">
+    <PageHeader title="域名与证书">
+      <el-button :disabled="busy || loading" title="刷新" aria-label="刷新域名" @click="reload"><AppIcon name="refresh"/></el-button>
+      <el-button @click="$router.push('/domains/acme-accounts')"><AppIcon name="cert"/>ACME 账户</el-button>
+      <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button>
+    </PageHeader>
+    <div v-if="accessURL" class="banner info" role="status">
+      <AppIcon name="link"/><span class="txt">面板地址已变更，证书生效后请使用 <a :href="accessURL" class="mono">{{ accessURL }}</a></span>
+      <button type="button" class="icon-btn" aria-label="关闭" @click="accessURL = ''"><AppIcon name="x"/></button>
+    </div>
+    <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
+    <section class="panel">
+      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="domains" title="还没有绑定域名" description="先将域名解析到本服务器，再绑定面板、项目、程序或网站。" @retry="reload">
+        <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button></template>
+        <div class="panel-h">
+          <div class="segments" role="group" aria-label="筛选证书">
+            <button v-for="key in ['全部','待处理','已启用','未启用']" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ key }}</button>
+          </div>
+          <FilterField v-model="query" placeholder="搜索域名或指向目标"/>
+        </div>
+        <p v-if="!visible.length" class="no-match">没有匹配的域名</p>
+        <div v-else class="tbl-wrap">
+          <table class="rtable">
+            <thead><tr><th>域名</th><th>指向目标</th><th>HTTPS 证书</th><th>到期日期</th><th>操作</th></tr></thead>
+            <tbody>
+              <tr v-for="{binding:b,target:destination,state,remaining,needsAction} in visible" :key="b.id">
+                <td>
+                  <b>{{ b.domain }}</b>
+                  <span class="sub">{{ KIND[b.kind] }}</span>
+                </td>
+                <td data-label="指向目标"><div>{{ destination.name }}<span v-if="destination.detail" class="sub">{{ destination.detail }}</span></div></td>
+                <td data-label="证书">
+                  <div v-if="isWildcardHostname(b.domain)"><span class="tag">仅 HTTP</span></div>
+                  <div v-else>
+                    <CertPill :state="state"/>
+                    <span v-if="b.certificate_account_id" class="sub">{{ certificateAccount(b) }}</span>
+                    <span v-if="b.certificate_error" class="sub danger">{{ b.certificate_error }}</span>
+                  </div>
+                </td>
+                <td data-label="到期日期">
+                  <div v-if="remaining && state !== 'failed'">{{ formatDate(b.expires_at) }}<span class="sub">{{ remaining }}</span></div>
+                  <span v-else class="muted">—</span>
+                </td>
+                <td>
+                  <div class="row-act">
+                    <button v-if="needsAction" class="link" :disabled="busy" @click="certificate(b)">{{ state === 'failed' ? '重试' : '续期' }}</button>
+                    <RowMenu :items="menu(b)" :label="b.domain + ' 更多操作'" :disabled="busy"/>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ListState>
+    </section>
   </div>
   <BindDomainDialog v-model:open="dialog" :binding="editing" :editing-project-ports="editingProjectPorts" @done="done"/>
   <RequestCertificateDialog v-model:open="certificateDialog" :binding="certificateBinding" @done="certificateDone"/>
 </template>
+
+<style scoped>
+th:first-child { width: 28%; }
+th:nth-last-child(2) { width: 132px; }
+th:last-child { width: 116px; }
+.sub.danger { color: var(--red); }
+@media (max-width:980px) {
+  tr { position: relative; }
+  td:first-child { padding-right: 82px; }
+  .row-act { position: absolute; right: 10px; top: 10px; }
+}
+</style>

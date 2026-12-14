@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef } from 'vue'
+import { ElAlert, ElButton, ElInput, ElProgress } from 'element-plus'
 import type { Operation } from '../api'
 import { serverSwap, type SwapEntry, type SwapStatus } from '../server-swap-api'
 import { errorText } from '../format'
@@ -99,58 +100,55 @@ function toggle(entry: SwapEntry) {
 </script>
 
 <template>
-  <PageHeader title="交换空间" description="管理服务器的交换文件，查看交换空间用量。">
-    <el-button :disabled="locked" @click="load"><AppIcon name="refresh"/>刷新</el-button>
-    <el-button type="primary" :disabled="locked || !status" @click="openEditor({ action: 'create' })"><AppIcon name="plus"/>新建交换文件</el-button>
-  </PageHeader>
-
-  <OperationBanner :operation="operation" :label="label" @close="operation = null"/>
-  <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
-
-  <section v-if="status" class="panel">
-    <div class="panel-h"><h2>整机用量</h2></div>
-    <dl class="panel-b kv">
-      <dt>已启用容量</dt><dd class="num">{{ formatCapacity(status.total_bytes) }}</dd>
-      <dt>已用</dt><dd class="num">{{ formatCapacity(status.used_bytes) }}</dd>
-    </dl>
-  </section>
-
-  <section class="panel" aria-labelledby="swap-list-heading">
-    <div class="panel-h"><h2 id="swap-list-heading">交换项</h2></div>
-    <ListState :loading="loading && !status" :error="loadError" :empty="!status?.entries.length" title="暂无交换项" @retry="load">
-      <div class="tbl-wrap swap-table-region" tabindex="0" role="region" aria-labelledby="swap-list-heading" :aria-busy="loading">
-        <table class="swap-table" role="table">
-          <thead role="rowgroup"><tr role="row">
-            <th scope="col" role="columnheader">路径或设备</th>
-            <th scope="col" role="columnheader">类型</th>
-            <th scope="col" role="columnheader">来源</th>
-            <th scope="col" role="columnheader">容量</th>
-            <th scope="col" role="columnheader">已用</th>
-            <th scope="col" role="columnheader">状态</th>
-            <th scope="col" role="columnheader">操作</th>
-          </tr></thead>
-          <tbody role="rowgroup">
-            <tr v-for="entry in status?.entries" :key="entry.path" role="row">
-              <th scope="row" role="rowheader" class="swap-path">{{ entry.path }}</th>
-              <td role="cell"><span class="swap-cell-label" aria-hidden="true">类型</span>{{ typeLabels[entry.type] }}</td>
-              <td role="cell"><span class="swap-cell-label" aria-hidden="true">来源</span>{{ entry.managed ? '面板创建' : '面板外创建' }}</td>
-              <td role="cell"><span class="swap-cell-label" aria-hidden="true">容量</span><span class="num">{{ formatCapacity(entry.size_bytes) }}</span></td>
-              <td role="cell"><span class="swap-cell-label" aria-hidden="true">已用</span><span class="num">{{ formatCapacity(entry.used_bytes) }}</span></td>
-              <td role="cell"><span class="swap-cell-label" aria-hidden="true">状态</span><span class="pill" :class="entry.active ? 'ok' : 'idle'">{{ entry.active ? '已启用' : '未启用' }}</span></td>
-              <td class="actions" role="cell">
-                <div v-if="entry.type === 'file'" class="row-act">
-                  <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`调整容量：${entry.path}`" @click="openEditor({ action: 'resize', entry })">调整容量</el-button>
-                  <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`${entry.active ? '停用' : '启用'}：${entry.path}`" @click="toggle(entry)">{{ entry.active ? '停用' : '启用' }}</el-button>
-                  <el-button type="danger" plain size="small" :disabled="locked" :aria-label="`删除：${entry.path}`" @click="openEditor({ action: 'remove', entry })">删除</el-button>
-                </div>
-                <span v-else class="muted">仅可查看</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+  <div class="page">
+    <PageHeader title="交换空间">
+      <el-button title="刷新" aria-label="刷新交换空间" :disabled="locked" @click="load"><AppIcon name="refresh"/></el-button>
+      <el-button type="primary" :disabled="locked || !status" @click="openEditor({ action: 'create' })"><AppIcon name="plus"/>新建交换文件</el-button>
+    </PageHeader>
+    <OperationBanner :operation="operation" :label="label" @close="operation = null"/>
+    <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
+    <section v-if="status" class="panel panel-b">
+      <div class="resource-heading">
+        <span class="tile"><AppIcon name="memory"/></span>
+        <div>
+          <h2>交换空间用量</h2>
+          <p class="sub">已用 {{ formatCapacity(status.used_bytes) }} · 已启用 {{ formatCapacity(status.total_bytes) }}</p>
+        </div>
       </div>
-    </ListState>
-  </section>
+      <el-progress v-if="status.total_bytes" :stroke-width="9" :percentage="Number((100 * status.used_bytes / status.total_bytes).toFixed(1))" color="var(--cpu)"/>
+    </section>
+    <section class="panel">
+      <div class="panel-h"><h2>交换文件与分区</h2></div>
+      <ListState :loading="loading && !status" :error="loadError" :empty="!status?.entries.length" icon="memory" title="暂无交换项" @retry="load">
+        <div class="tbl-wrap" :aria-busy="loading">
+          <table class="rtable">
+            <thead>
+              <tr><th>路径或设备</th><th>容量</th><th>已用</th><th>状态</th><th>操作</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in status?.entries" :key="entry.path">
+                <td>
+                  <b class="mono">{{ entry.path }}</b>
+                  <span class="sub">{{ typeLabels[entry.type] }} · {{ entry.managed ? '面板创建' : '面板外创建' }}</span>
+                </td>
+                <td data-label="容量">{{ formatCapacity(entry.size_bytes) }}</td>
+                <td data-label="已用">{{ formatCapacity(entry.used_bytes) }}</td>
+                <td data-label="状态"><div><span class="pill" :class="entry.active ? 'ok' : 'idle'">{{ entry.active ? '已启用' : '未启用' }}</span></div></td>
+                <td>
+                  <div v-if="entry.type === 'file'" class="row-act">
+                    <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`调整容量：${entry.path}`" @click="openEditor({ action: 'resize', entry })">调整容量</el-button>
+                    <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`${entry.active ? '停用' : '启用'}：${entry.path}`" @click="toggle(entry)">{{ entry.active ? '停用' : '启用' }}</el-button>
+                    <el-button type="danger" text size="small" :disabled="locked" :aria-label="`删除：${entry.path}`" @click="openEditor({ action: 'remove', entry })">删除</el-button>
+                  </div>
+                  <span v-else class="muted">仅可查看</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ListState>
+    </section>
+  </div>
 
   <dialog ref="dialog" class="panel swap-dialog" aria-labelledby="swap-dialog-heading">
     <form @submit.prevent="submitEditor">
@@ -171,3 +169,14 @@ function toggle(entry: SwapEntry) {
     </form>
   </dialog>
 </template>
+
+<style scoped>
+.el-progress { margin-top: 15px; }
+th:first-child { width: 27%; }
+th:nth-child(4) { width: 106px; }
+th:last-child { width: 228px; }
+td:last-child { text-align: right; }
+.swap-path { font-family: var(--mono); background: var(--wash); border-radius: 8px; padding: 10px; margin-bottom: 20px; overflow-wrap: anywhere; }
+.swap-capacity { display: grid; gap: 10px; }
+@media(max-width:980px) { td:last-child { text-align: left; } }
+</style>

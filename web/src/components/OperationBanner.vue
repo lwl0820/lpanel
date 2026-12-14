@@ -11,11 +11,11 @@ watch(() => props.operation?.id, () => { showLog.value = false })
 </script>
 <template>
   <div v-if="operation && (operation.status === 'queued' || operation.status === 'running')" class="banner run" role="status">
-    <span class="spin"></span><span class="txt">{{ operation.status === 'queued' ? `${label} 已提交，排队中…` : `正在${label}…` }}</span>
+    <AppIcon class="spin" name="refresh"/><span class="txt">{{ operation.status === 'queued' ? `${label} 已提交，排队中…` : `正在${label}…` }}</span>
     <button v-if="operation.log" type="button" class="link" @click="showLog = !showLog">{{ showLog ? '收起日志' : '查看日志' }}</button>
   </div>
   <div v-else-if="operation?.status === 'failed'" class="banner bad" role="alert">
-    <AppIcon name="alert"/><span class="txt"><b>{{ label }} 失败</b>{{ operation.error }}</span>
+    <AppIcon name="alert"/><span class="txt"><b>{{ label }} 失败</b> · {{ operation.error }}</span>
     <button v-if="operation.log" type="button" class="link" @click="showLog = !showLog">{{ showLog ? '收起日志' : '查看日志' }}</button>
     <button type="button" class="icon-btn" aria-label="关闭" title="关闭" @click="$emit('close')"><AppIcon name="x"/></button>
   </div>

@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { ElMessage, type ButtonInstance } from 'element-plus'
+import { computed, onMounted, ref } from 'vue'
+import { ElButton, ElDialog, ElMessage, type ButtonInstance } from 'element-plus'
 import { images, type LocalImage } from '../images-api'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
+import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
 
 const items = ref<LocalImage[]>([])
+const query = ref('')
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return items.value.filter(image => [image.id, ...image.tags].some(value => value.toLowerCase().includes(term)))
+})
 const loading = ref(true)
 const loadError = ref('')
 const pending = ref<LocalImage | 'prune' | null>(null)
@@ -51,33 +57,32 @@ async function confirm() {
 </script>
 
 <template>
-  <PageHeader title="镜像管理" description="查看服务器上的本地 Docker 镜像。">
-    <el-button :disabled="loading || submitting" @click="load"><AppIcon name="refresh"/>刷新</el-button>
-    <el-button type="danger" plain :loading="submitting && pending === 'prune'" :disabled="loading || submitting || !!loadError || !items.length" @click="ask('prune')">
-      <AppIcon name="trash"/>清理闲置镜像
-    </el-button>
-  </PageHeader>
-  <div class="panel">
-    <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="images" title="暂无本地镜像" @retry="load">
-      <div class="tbl-wrap">
-        <table class="rtable image-table">
-          <thead><tr><th scope="col">镜像</th><th scope="col">大小</th><th scope="col"><span class="sr">操作</span></th></tr></thead>
-          <tbody>
-            <tr v-for="image in items" :key="image.id">
-              <td class="first">
-                <span v-if="!image.tags.length" class="name">无标签</span>
-                <span v-for="tag in image.tags" :key="tag" class="name">{{ tag }}</span>
-                <span class="sub mono">{{ image.id }}</span>
-              </td>
-              <td data-label="大小" class="num">{{ image.size }}</td>
-              <td class="actions">
-                <el-button size="small" type="danger" plain :aria-label="`删除镜像 ${image.tags[0] ?? image.id}`" :loading="submitting && pending === image" :disabled="submitting" @click="ask(image)">删除</el-button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
+  <div class="page">
+    <PageHeader title="镜像管理">
+      <el-button :disabled="loading || submitting" aria-label="刷新镜像" title="刷新" @click="load"><AppIcon name="refresh"/></el-button>
+      <el-button :loading="submitting && pending === 'prune'" :disabled="loading || submitting || !!loadError || !items.length" @click="ask('prune')">
+        <AppIcon name="trash"/>清理闲置镜像
+      </el-button>
+    </PageHeader>
+    <section class="panel">
+      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="images" title="暂无本地镜像" description="部署编排项目后，可以在这里查看下载的 Docker 镜像。" @retry="load">
+        <div class="panel-h">
+          <h2>本地镜像 <span class="tag">{{ visible.length }}</span></h2>
+          <FilterField v-model="query" placeholder="搜索标签或镜像 ID"/>
+        </div>
+        <p v-if="!visible.length" class="no-match">没有匹配的镜像</p>
+        <div v-for="image in visible" :key="image.id" class="image">
+          <div class="tile info"><AppIcon name="images"/></div>
+          <div class="tags">
+            <strong v-for="tag in image.tags" :key="tag">{{ tag }}</strong>
+            <strong v-if="!image.tags.length">无标签</strong>
+            <div class="mono sub">{{ image.id }}</div>
+          </div>
+          <span>{{ image.size }}</span>
+          <el-button size="small" type="danger" text :aria-label="'删除镜像 ' + (image.tags[0] ?? image.id)" :loading="submitting && pending === image" :disabled="submitting" @click="ask(image)">删除</el-button>
+        </div>
+      </ListState>
+    </section>
   </div>
   <el-dialog v-model="confirmOpen" :title="pending === 'prune' ? '清理闲置镜像' : '删除镜像'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" append-to-body @opened="cancelButton?.ref?.focus()">
     <p v-if="pending === 'prune'">将删除所有未被容器使用的镜像，包括带标签的镜像。正在运行或已停止的容器所使用的镜像会保留。</p>
@@ -88,3 +93,15 @@ async function confirm() {
     </template>
   </el-dialog>
 </template>
+<style scoped>
+.image { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px 20px; padding: 18px var(--pad); align-items: center; }
+.image + .image { border-top: 1px solid var(--line); }
+.image:hover { background: var(--wash); }
+.tags { overflow-wrap: anywhere; }
+strong { display: block; }
+@media(max-width:650px) {
+  .image { grid-template-columns: 1fr auto; gap: 6px; }
+  .tags { grid-column: 1/-1; }
+  .tile { display: none; }
+}
+</style>

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { ElTabPane, ElTabs } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
+import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import AccessPanel from '../components/AccessPanel.vue'
 import MCPPanel from '../components/MCPPanel.vue'
@@ -15,12 +17,33 @@ const tab = computed({
 })
 </script>
 <template>
-  <PageHeader title="面板设置" description="管理面板访问、证书账户、MCP 和版本升级。"/>
-  <div class="settings">
-    <el-tabs v-model="tab" aria-label="面板设置分类">
-      <el-tab-pane name="access" label="访问设置" lazy><AccessPanel/></el-tab-pane>
-      <el-tab-pane name="mcp" label="MCP 接入" lazy><MCPPanel/></el-tab-pane>
-      <el-tab-pane name="upgrade" label="版本升级" lazy><UpgradePanel/></el-tab-pane>
+  <div class="page">
+    <PageHeader title="面板设置"/>
+    <el-tabs v-model="tab" class="settings" aria-label="面板设置分类">
+      <el-tab-pane name="access" lazy>
+        <template #label><AppIcon name="lock"/>访问设置</template>
+        <AccessPanel/>
+      </el-tab-pane>
+      <el-tab-pane name="mcp" lazy>
+        <template #label><AppIcon name="key"/>MCP 接入</template>
+        <MCPPanel/>
+      </el-tab-pane>
+      <el-tab-pane name="upgrade" lazy>
+        <template #label><AppIcon name="up"/>版本升级</template>
+        <UpgradePanel/>
+      </el-tab-pane>
     </el-tabs>
   </div>
 </template>
+
+<style scoped>
+.settings { min-width: 0; }
+.settings :deep(.el-tabs__item) { gap: 8px; font-size: 15px; padding-bottom: 10px; }
+.settings :deep(.el-tabs__header) { margin-bottom: var(--gap); }
+.settings :deep(.el-tabs__nav-wrap)::after { background: var(--line); height: 1px; }
+.settings :deep(.el-tabs__content) { overflow: visible; }
+@media(max-width:560px) {
+  .settings :deep(.el-tabs__item) { font-size: 14px; padding-inline: 9px; }
+  .settings :deep(.el-tabs__item .icon) { display: none; }
+}
+</style>

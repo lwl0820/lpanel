@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import type { InputInstance } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, type InputInstance } from 'element-plus'
 import { serverDNS, type ServerDNSStatus } from '../server-dns-api'
 import { errorText } from '../format'
 import ListState from '../components/ListState.vue'
+import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 
 const status = shallowRef<ServerDNSStatus>()
@@ -102,59 +103,53 @@ onBeforeUnmount(() => lifetime.abort())
 </script>
 
 <template>
-  <PageHeader title="DNS 设置" description="查看和修改服务器默认使用的 DNS 地址。"/>
-
-  <ListState :loading="loading && !status" :error="status ? '' : loadError" @retry="load()">
-    <template v-if="status">
-      <section class="panel" aria-labelledby="server-dns-current">
-        <div class="panel-h"><h2 id="server-dns-current">当前使用的 DNS</h2></div>
-        <div class="panel-b server-dns-settings" :aria-busy="loading">
-          <ul v-if="status.servers.length" class="server-dns-addresses">
-            <li v-for="(address, index) in status.servers" :key="index">{{ address }}</li>
-          </ul>
-          <p v-else class="muted">未读到当前使用的 DNS 地址。</p>
-          <p v-if="status.message || !status.can_edit" class="muted">
-            {{ status.message || '当前服务器的 DNS 设置无法通过面板修改。' }}
-          </p>
-        </div>
-      </section>
-
-      <section v-if="status.can_edit || status.can_restore" class="panel" aria-labelledby="server-dns-edit">
-        <div class="panel-h"><h2 id="server-dns-edit">默认 DNS 设置</h2></div>
-        <div class="panel-b server-dns-settings">
-          <el-form v-if="status.can_edit" label-position="top" @submit.prevent="change('save')">
-            <el-form-item label="待保存的 DNS 地址" for="server-dns-addresses" :validate-status="fieldError ? 'error' : undefined">
-              <el-input id="server-dns-addresses" ref="input" v-model="draft" type="textarea" :rows="3"
-                spellcheck="false" autocapitalize="off" :disabled="!!action || loading || !!loadError"
-                :aria-invalid="!!fieldError" :aria-describedby="fieldError ? 'server-dns-help server-dns-error' : 'server-dns-help'"/>
-            </el-form-item>
-            <div>
-              <p id="server-dns-help" class="muted">
-                每行填写一个 IPv4 或 IPv6 地址{{ status.max_servers === undefined ? '。' : `，最多 ${status.max_servers} 个。` }}
-              </p>
-              <div role="status" class="server-dns-field-error">
-                <p v-if="fieldError" id="server-dns-error">{{ fieldError }}</p>
-              </div>
+  <div class="page">
+    <PageHeader title="DNS 设置">
+      <el-button :disabled="!!action || loading" @click="load()"><AppIcon name="refresh"/>重新读取</el-button>
+    </PageHeader>
+    <ListState :loading="loading && !status" :error="status ? '' : loadError" @retry="load()">
+      <template v-if="status">
+        <el-alert v-if="loadError" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
+        <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
+        <p v-if="result" role="status" class="banner ok"><AppIcon name="check"/>{{ result }}</p>
+        <div class="settings-grid">
+          <section class="summary-box" :aria-busy="loading">
+            <h2><AppIcon name="network"/>当前使用的 DNS</h2>
+            <ol v-if="status.servers.length">
+              <li v-for="(address,i) in status.servers" :key="i">
+                <span>{{ i + 1 }}</span><strong class="mono">{{ address }}</strong>
+              </li>
+            </ol>
+            <p v-else>未读到当前使用的 DNS 地址。</p>
+            <p v-if="status.message || !status.can_edit">{{ status.message || '当前服务器的 DNS 设置无法通过面板修改。' }}</p>
+          </section>
+          <section v-if="status.can_edit || status.can_restore" class="panel">
+            <el-form v-if="status.can_edit" label-position="top" class="panel-b" @submit.prevent="change('save')">
+              <el-form-item label="默认 DNS 地址" for="server-dns-addresses" :validate-status="fieldError ? 'error' : undefined">
+                <el-input id="server-dns-addresses" ref="input" v-model="draft" type="textarea" class="mono-input" :rows="5"
+                  spellcheck="false" autocapitalize="off" :disabled="!!action || loading || !!loadError"
+                  :aria-invalid="!!fieldError" :aria-describedby="fieldError ? 'server-dns-help server-dns-error' : 'server-dns-help'"/>
+                <span id="server-dns-help" class="hint">每行填写一个 IPv4 或 IPv6 地址{{ status.max_servers === undefined ? '。' : '，最多 ' + status.max_servers + ' 个。' }}</span>
+                <span v-if="fieldError" id="server-dns-error" role="alert" class="form-error">{{ fieldError }}</span>
+              </el-form-item>
+              <el-button type="primary" native-type="submit" :loading="action === 'save'" :disabled="!!action || loading || !!loadError">保存设置</el-button>
+            </el-form>
+            <div v-if="status.can_restore" class="panel-f">
+              <span class="muted">恢复到首次通过面板修改前的 DNS 设置。</span>
+              <el-button :loading="action === 'restore'" :disabled="!!action || loading" @click="change('restore')">恢复原设置</el-button>
             </div>
-            <el-button type="primary" native-type="submit" :loading="action === 'save'"
-              :disabled="!!action || loading || !!loadError">保存设置</el-button>
-          </el-form>
-          <div v-if="status.can_restore" class="server-dns-settings">
-            <p class="muted">可恢复通过面板首次修改前的 DNS 设置。</p>
-            <div>
-              <el-button :loading="action === 'restore'" :disabled="!!action || loading"
-                @click="change('restore')">恢复原设置</el-button>
-            </div>
-          </div>
+          </section>
         </div>
-      </section>
-
-      <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
-      <div v-if="loadError" class="server-dns-settings">
-        <el-alert :title="loadError" role="alert" type="error" :closable="false" show-icon/>
-        <div><el-button :disabled="!!action || loading" @click="load()">重新读取</el-button></div>
-      </div>
-      <div role="status"><p v-if="result" class="banner ok">{{ result }}</p></div>
-    </template>
-  </ListState>
+      </template>
+    </ListState>
+  </div>
 </template>
+
+<style scoped>
+ol { margin: 20px 0 0; list-style: none; padding: 0; }
+li { display: flex; gap: 12px; align-items: center; }
+li + li { padding-top: 14px; }
+li span { display: grid; place-items: center; width: 25px; height: 25px; flex: none; background: var(--surface); border-radius: 8px; color: var(--accent); }
+li strong { font-size: 15px; }
+.summary-box p { margin-top: 18px; overflow-wrap: anywhere; }
+</style>

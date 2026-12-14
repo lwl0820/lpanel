@@ -1,7 +1,8 @@
 import type { Binding } from './domain-api'
 import type { UpgradeState } from './upgrade-api'
-export type CertState = 'valid' | 'expiring' | 'requesting' | 'failed' | 'disabled'
-export interface Todo { kind: 'cert-failed' | 'cert-expiring' | 'upgrade'; binding?: Binding; days?: number }
+export type CertState = 'valid' | 'expiring' | 'expired' | 'requesting' | 'failed' | 'disabled'
+interface Renewal { kind: 'cert-expiring'; binding: Binding; days: number }
+export type Todo = { kind: 'cert-failed'; binding: Binding } | Renewal | { kind: 'upgrade' }
 const DAY = 24 * 60 * 60 * 1000
 export const EXPIRING_DAYS = 30
 export function certificateActionLabel(binding: Binding): string {
@@ -20,10 +21,19 @@ export function certState(b: Binding, now: Date): CertState {
   if (b.certificate_status === 'failed') return 'failed'
   if (b.certificate_status !== 'enabled') return 'disabled'
   const days = daysLeft(b.expires_at, now)
-  return days !== null && days <= EXPIRING_DAYS ? 'expiring' : 'valid'
+  if (days === null || days > EXPIRING_DAYS) return 'valid'
+  return days < 0 ? 'expired' : 'expiring'
 }
 export function overviewTodos(bindings: Binding[], upgrade: UpgradeState, now: Date): Todo[] {
-  const failed: Todo[] = bindings.filter(b => certState(b, now) === 'failed').map(binding => ({ kind: 'cert-failed', binding }))
-  const expiring: Todo[] = bindings.filter(b => certState(b, now) === 'expiring').map((binding): Todo => ({ kind: 'cert-expiring', binding, days: daysLeft(binding.expires_at, now) ?? 0 })).sort((a, b) => (a.days ?? 0) - (b.days ?? 0))
-  return [...failed, ...expiring, ...(upgrade.available ? [{ kind: 'upgrade' } as Todo] : [])]
+  const todos: Todo[] = []
+  const renewals: Renewal[] = []
+  for (const binding of bindings) {
+    if (binding.certificate_status === 'failed') todos.push({ kind: 'cert-failed', binding })
+    if (binding.certificate_status !== 'enabled') continue
+    const days = daysLeft(binding.expires_at, now)
+    if (days !== null && days <= EXPIRING_DAYS) renewals.push({ kind: 'cert-expiring', binding, days })
+  }
+  todos.push(...renewals.sort((a, b) => a.days - b.days))
+  if (upgrade.available) todos.push({ kind: 'upgrade' })
+  return todos
 }

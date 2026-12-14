@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import { projects, type Project } from '../projects-api'
 import { sites, type Site } from '../sites-api'
 import { domains, panelLoginURL, type Access, type Binding } from '../domain-api'
 import { upgrades, type UpgradeState } from '../upgrade-api'
-import { certState, overviewTodos } from '../cert'
+import { overviewTodos } from '../cert'
 import { useOperation } from '../useOperation'
-import { errorText, formatDate, formatTime } from '../format'
+import { errorText, formatDate, formatSampleTime, formatTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListState from '../components/ListState.vue'
 import MonitorSummary from '../components/MonitorSummary.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import RequestCertificateDialog, { type CertificateRequestResult } from '../components/RequestCertificateDialog.vue'
+import { useMonitorPoll } from '../useMonitorPoll'
+import { serverMonitor } from '../server-monitor-api'
+import MonitorHistory from '../components/MonitorHistory.vue'
+import HostInfo from '../components/HostInfo.vue'
+
+const { data: summary, error: summaryError } = useMonitorPoll(serverMonitor.summary, '暂时无法读取主机用量')
 interface Data { projects: Project[]; sites: Site[]; bindings: Binding[]; access: Access; upgrade: UpgradeState }
 const data = ref<Data | null>(null)
 const loading = ref(true)
@@ -31,19 +38,15 @@ onMounted(load)
 async function reload() { loading.value = true; await load() }
 const bound = (kind: Binding['kind'], id: string) => data.value?.bindings.some(b => b.kind === kind && b.resource_id === id)
 const todos = computed(() => data.value ? overviewTodos(data.value.bindings, data.value.upgrade, now.value) : [])
-const certTodos = computed(() => todos.value.filter(t => t.kind !== 'upgrade').length)
 const stats = computed(() => {
   const d = data.value
   if (!d) return []
-  const failed = d.bindings.some(b => certState(b, now.value) === 'failed')
   return [
-    { to: '/projects', label: '编排项目', value: d.projects.length, hint: d.projects.length ? `${d.projects.filter(p => bound('project', p.id)).length} 个已绑定域名` : '尚未添加', tone: '' },
-    { to: '/sites', label: '静态网站', value: d.sites.length, hint: d.sites.length ? `${d.sites.filter(s => s.spa).length} 个单页应用` : '尚未添加', tone: '' },
-    { to: '/domains', label: '域名', value: d.bindings.length, hint: d.bindings.length ? `${d.bindings.filter(b => b.certificate_status === 'enabled').length} 个已启用 HTTPS` : '尚未绑定', tone: '' },
-    { to: '/domains', label: '证书需处理', value: certTodos.value, hint: certTodos.value ? '失败或 30 天内到期' : '无', tone: certTodos.value ? (failed ? 'bad' : 'warn') : '' },
-  ]
+    { to: '/projects', icon: 'projects', label: '编排项目', value: d.projects.length, hint: d.projects.filter(p => bound('project', p.id)).length + ' 个已绑定域名' },
+    { to: '/sites', icon: 'sites', label: '静态网站', value: d.sites.length, hint: d.sites.filter(s => s.spa).length + ' 个单页应用' },
+    { to: '/domains', icon: 'domains', label: '域名', value: d.bindings.length, hint: d.bindings.filter(b => b.certificate_status === 'enabled').length + ' 个已启用 HTTPS' },
+  ] as const
 })
-const fresh = computed(() => !!data.value && !data.value.projects.length && !data.value.sites.length)
 const url = computed(() => data.value ? panelLoginURL(data.value.access) : '')
 const certificateDialog = ref(false)
 const certificateBinding = ref<Binding | null>(null)
@@ -56,48 +59,123 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
   if (result) await load()
 }
 </script>
+
 <template>
-  <PageHeader title="概览" description="服务器上的项目、网站和需要处理的事项。"/>
-  <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-  <MonitorSummary overview/>
-  <div v-if="loading || loadError" class="panel"><ListState :loading="loading" :error="loadError" @retry="reload"/></div>
-  <template v-else-if="data">
-    <nav class="panel stats" aria-label="资源统计">
-      <RouterLink v-for="s in stats" :key="s.label" :to="s.to" class="stat"><span class="lbl">{{ s.label }}</span><span :class="['val', s.tone]">{{ s.value }}</span><span class="hint">{{ s.hint }}</span></RouterLink>
-    </nav>
-    <div class="grid2">
-      <section v-if="fresh" class="panel">
-        <div class="panel-h"><h2>开始使用</h2></div>
-        <ul class="todo">
-          <li><span class="dot info">1</span><span class="txt"><b>添加编排项目</b><span>粘贴 Compose 配置，创建时自动部署。</span></span><el-button size="small" type="primary" @click="$router.push('/projects?new=1')">新建项目</el-button></li>
-          <li><span class="dot info">2</span><span class="txt"><b>或添加静态网站</b><span>指定服务器上的网页目录。</span></span><el-button size="small" @click="$router.push('/sites?new=1')">新建网站</el-button></li>
-          <li><span class="dot info">3</span><span class="txt"><b>绑定域名并申请证书</b><span>先把域名解析到本服务器。</span></span><el-button size="small" @click="$router.push('/domains')">去绑定</el-button></li>
-        </ul>
-      </section>
-      <section v-else class="panel">
-        <div class="panel-h"><h2>需要处理</h2><span class="muted">{{ todos.length }} 项</span></div>
-        <ul class="todo">
-          <li v-for="t in todos" :key="t.binding?.id ?? t.kind">
-            <template v-if="t.kind === 'cert-failed' && t.binding"><span class="dot bad"><AppIcon name="alert"/></span><span class="txt"><b>{{ t.binding.domain }} 证书申请失败</b><span>{{ t.binding.certificate_error || '请检查域名解析和 80 端口后重试。' }}</span></span><el-button size="small" :disabled="busy" @click="certificate(t.binding)">重新申请</el-button></template>
-            <template v-else-if="t.kind === 'cert-expiring' && t.binding"><span class="dot warn"><AppIcon name="clock"/></span><span class="txt"><b>{{ t.binding.domain }} 证书 {{ t.days }} 天后到期</b><span>到期日 {{ formatDate(t.binding.expires_at) }}，可提前续期</span></span><el-button size="small" :disabled="busy" @click="certificate(t.binding)">续期</el-button></template>
-            <template v-else><span class="dot info"><AppIcon name="up"/></span><span class="txt"><b>可升级到 {{ data.upgrade.latest }}</b><span>当前 {{ data.upgrade.current }}<template v-if="data.upgrade.checked_at">，检查于 {{ formatTime(data.upgrade.checked_at) }}</template></span></span><el-button size="small" @click="$router.push('/settings?tab=upgrade')">查看</el-button></template>
-          </li>
-          <li v-if="!todos.length"><span class="dot ok"><AppIcon name="check"/></span><span class="txt"><b>一切正常</b><span>没有失败或即将到期的证书，面板已是最新版本。</span></span></li>
-        </ul>
-      </section>
-      <section class="panel">
-        <div class="panel-h"><h2>面板访问</h2></div>
-        <div class="panel-b">
-          <dl class="kv">
-            <dt>登录地址</dt><dd class="mono">{{ url }}</dd>
-            <dt>HTTPS</dt><dd><span :class="['pill', data.access.https ? 'ok' : 'idle']">{{ data.access.https ? '已启用' : '未启用' }}</span></dd>
-            <dt>证书账户</dt><dd><RouterLink to="/domains/acme-accounts" class="link">管理证书账户</RouterLink></dd>
-            <dt>版本</dt><dd>{{ data.upgrade.current }}</dd>
-          </dl>
-        </div>
-        <div class="panel-f"><el-button size="small" @click="$router.push('/settings')">面板设置</el-button></div>
-      </section>
+  <div class="page home">
+    <PageHeader title="概览">
+      <span v-if="summary && !summaryError" class="sample-time">采样于 {{ formatSampleTime(summary.at) }}</span>
+      <el-button title="刷新托管资源和待办" aria-label="刷新托管资源和待办" :loading="loading" @click="reload"><AppIcon v-if="!loading" name="refresh"/></el-button>
+      <el-dropdown trigger="click" placement="bottom-end" @command="$router.push($event)">
+        <el-button type="primary"><AppIcon name="plus"/>新建<AppIcon name="down"/></el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="/projects?new=1"><AppIcon name="projects"/>编排项目</el-dropdown-item>
+            <el-dropdown-item command="/sites?new=1"><AppIcon name="sites"/>静态网站</el-dropdown-item>
+            <el-dropdown-item command="/domains?new=1"><AppIcon name="domains"/>绑定域名</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
+    </PageHeader>
+    <MonitorSummary :data="summary" :error="summaryError"/>
+    <div class="home-pair">
+      <MonitorHistory overview/>
+      <HostInfo :data="summaryError ? undefined : summary">
+        <router-link v-if="data" class="text-link" to="/settings?tab=upgrade">LPanel {{ data.upgrade.current }} <AppIcon name="chevron"/></router-link>
+      </HostInfo>
     </div>
-  </template>
-  <RequestCertificateDialog v-model:open="certificateDialog" :binding="certificateBinding" @done="certificateDone"/>
+    <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
+    <ListState :loading="loading" :error="loadError" @retry="reload">
+      <div v-if="data" class="home-pair resources">
+        <div class="resource-column">
+          <section class="panel services">
+            <h2>托管资源</h2>
+            <div>
+              <router-link v-for="s in stats" :key="s.to" :to="s.to">
+                <span class="service-label"><AppIcon :name="s.icon"/>{{ s.label }}<AppIcon name="chevron"/></span>
+                <strong>{{ s.value }}</strong><span class="muted">{{ s.hint }}</span>
+              </router-link>
+            </div>
+          </section>
+          <section class="panel tasks">
+            <div class="panel-h">
+              <h2>待处理 <span class="tag" :class="{ warn: todos.length }">{{ todos.length }}</span></h2>
+              <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
+            </div>
+            <p v-if="!todos.length" class="all-clear"><AppIcon name="check"/>暂无待处理的证书或升级</p>
+            <div v-for="t in todos" :key="t.kind === 'upgrade' ? t.kind : t.binding.id" class="task">
+              <template v-if="t.kind === 'cert-failed'">
+                <AppIcon name="alert" class="danger"/>
+                <div><b>{{ t.binding.domain }} 证书申请失败</b><p class="sub">{{ t.binding.certificate_error || '请检查域名解析和 80 端口后重试。' }}</p></div>
+                <el-button size="small" :disabled="busy" @click="certificate(t.binding)">重新申请</el-button>
+              </template>
+              <template v-else-if="t.kind === 'cert-expiring'">
+                <AppIcon name="clock" :class="{ danger: t.days < 0 }"/>
+                <div><b>{{ t.binding.domain }} 证书{{ t.days < 0 ? '已过期' : t.days ? t.days + ' 天后到期' : '将在 24 小时内到期' }}</b><p class="sub">到期日 {{ formatDate(t.binding.expires_at) }}</p></div>
+                <el-button size="small" :disabled="busy" @click="certificate(t.binding)">续期</el-button>
+              </template>
+              <template v-else>
+                <AppIcon name="up"/>
+                <div><b>可升级到 {{ data.upgrade.latest }}</b><p class="sub">当前 {{ data.upgrade.current }}<template v-if="data.upgrade.checked_at"> · 检查于 {{ formatTime(data.upgrade.checked_at) }}</template></p></div>
+                <el-button size="small" @click="$router.push('/settings?tab=upgrade')">查看</el-button>
+              </template>
+            </div>
+          </section>
+        </div>
+        <section class="panel access">
+          <div class="panel-h">
+            <h2>面板访问</h2>
+            <router-link to="/settings" class="link">设置<AppIcon name="chevron"/></router-link>
+          </div>
+          <dl class="panel-b">
+            <dt>登录地址</dt><dd class="mono">{{ url }}</dd>
+            <dt>HTTPS</dt><dd><span :class="['pill',data.access.https ? 'ok' : 'idle']">{{ data.access.https ? '已启用' : '未启用' }}</span></dd>
+            <dt>证书账户</dt><dd><router-link to="/domains/acme-accounts" class="link">管理 ACME 账户<AppIcon name="chevron"/></router-link></dd>
+          </dl>
+        </section>
+      </div>
+    </ListState>
+    <RequestCertificateDialog v-model:open="certificateDialog" :binding="certificateBinding" @done="certificateDone"/>
+  </div>
 </template>
+
+<style scoped>
+.home-pair { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(300px,1fr); gap: var(--gap); }
+.resources { align-items: start; }
+.resource-column { display: grid; gap: var(--gap); min-width: 0; }
+.services { padding: 18px 0 22px; }
+.services h2 { margin: 0 var(--pad) 18px; }
+.services > div { display: grid; grid-template-columns: repeat(3,1fr); }
+.services a { padding-inline: var(--pad); display: grid; gap: 4px; font-size: 13px; }
+.services a + a { border-left: 1px solid var(--line); }
+.service-label { color: var(--text); font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.service-label .icon:first-child { color: var(--accent); }
+.service-label .icon:last-child { margin-left: auto; color: var(--muted); width: 14px; }
+.services strong { font-size: 26px; }
+.services a:hover :is(strong,.service-label) { color: var(--accent); }
+.task, .all-clear { display: flex; align-items: center; gap: 12px; padding: 14px var(--pad); }
+.task + .task { border-top: 1px solid var(--line); }
+.task > div { flex: 1; overflow-wrap: anywhere; }
+.all-clear { color: var(--muted); padding-block: 24px; }
+.all-clear .icon { color: var(--accent); }
+dt { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
+dd + dt { margin-top: 18px; }
+@media (max-width: 1110px) {
+  .home-pair { grid-template-columns: minmax(0,1fr); }
+  .home-pair :deep(.host-info) { flex-direction: row; }
+  .home-pair :deep(.host-id) { width: 43%; }
+  .home-pair :deep(.host-body) { padding: 14px 20px; gap: 8px; }
+}
+@media(max-width:650px) {
+  .sample-time { display: none; }
+  .home-pair :deep(.host-info) { flex-direction: column; }
+  .home-pair :deep(.host-id) { width: 100%; }
+  .home-pair :deep(.host-body) { padding: var(--pad); gap: 12px; }
+  .services > div { grid-template-columns: 1fr; }
+  .services a { grid-template-columns: 1fr auto; align-items: center; padding-block: 10px; }
+  .services a + a { border-left: none; border-top: 1px solid var(--line); }
+  .services strong { grid-area: 1 / 2 / 3; font-size: 20px; }
+  .service-label .icon:last-child { display: none; }
+  .services { padding-bottom: 8px; }
+  .services h2 { margin-bottom: 8px; }
+}
+</style>

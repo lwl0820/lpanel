@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElSwitch, ElMessage } from 'element-plus'
 import { mcp, type MCPSettings, type MCPToken } from '../mcp-api'
 import { errorText } from '../format'
 import ListState from './ListState.vue'
+import AppIcon from './AppIcon.vue'
 
 const settings = ref<MCPSettings>()
 const loading = ref(true)
@@ -94,56 +95,53 @@ async function copyText(value: string, label: string) {
 </script>
 
 <template>
-  <section class="panel">
-    <div class="panel-h"><h2>MCP 接入</h2></div>
-    <div v-if="issuedToken" class="panel-b form">
+  <div class="page">
+    <section v-if="issuedToken" class="panel panel-b issued">
       <el-alert title="令牌仅显示这一次，请复制并妥善保管。" type="warning" :closable="false" show-icon/>
-      <dl class="kv">
-        <dt>新令牌</dt><dd><code>{{ issuedToken }}</code></dd>
-      </dl>
-      <div>
-        <el-button type="primary" @click="copyText(issuedToken, '令牌')">复制令牌</el-button>
+      <code>{{ issuedToken }}</code>
+      <div class="actions">
+        <el-button type="primary" @click="copyText(issuedToken, '令牌')"><AppIcon name="copy"/>复制令牌</el-button>
         <el-button @click="issuedToken = ''">关闭令牌展示</el-button>
       </div>
-    </div>
+    </section>
     <ListState :loading="loading" :error="loadError" @retry="load">
-      <div v-if="settings" class="panel-b form">
-        <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon/>
-        <div class="field">
-          <label :for="switchId">启用 MCP</label>
-          <el-switch :id="switchId" :model-value="settings.enabled" :loading="pending === 'toggle'"
-            :disabled="!!pending || (!settings.enabled && !settings.tokens.length)" @change="setEnabled"/>
-          <span v-if="!settings.tokens.length" class="hint">签发令牌后即可启用 MCP。</span>
-        </div>
-        <dl class="kv">
-          <dt>连接地址</dt>
-          <dd><code>{{ endpoint }}</code> <el-button text size="small" @click="copyText(endpoint, '连接地址')">复制连接地址</el-button></dd>
-          <dt>传输方式</dt><dd>Streamable HTTP</dd>
-          <dt>鉴权请求头</dt><dd><code>Authorization: Bearer &lt;令牌&gt;</code></dd>
-        </dl>
-        <p class="muted">通过公网连接时，请使用启用了 HTTPS 的面板地址。</p>
-        <el-form label-position="top" :disabled="!!pending || !!issuedToken" @submit.prevent="createToken">
-          <el-form-item label="令牌名称" required>
-            <span :id="nameHintId" class="hint">建议为每个客户端签发单独的令牌。每枚令牌均可使用全部 MCP 工具，并拥有与面板文件管理相同的宿主机访问范围。</span>
-            <el-input v-model="name" name="mcp_token_name" placeholder="例如 运维助手" required :aria-describedby="nameHintId"/>
-          </el-form-item>
-          <el-button native-type="submit" type="primary" :disabled="!name.trim() || !!issuedToken" :loading="pending === 'create'">签发令牌</el-button>
-        </el-form>
+      <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon/>
+      <div v-if="settings" class="settings-grid">
+        <section class="panel">
+          <div class="panel-h">
+            <h2><label :for="switchId">启用 MCP</label></h2>
+            <el-switch :id="switchId" :model-value="settings.enabled" :loading="pending === 'toggle'"
+              :disabled="!!pending || (!settings.enabled && !settings.tokens.length)" @change="setEnabled"/>
+          </div>
+          <div class="panel-b">
+            <p v-if="!settings.tokens.length" class="banner info">签发令牌后即可启用 MCP。</p>
+            <h3>连接地址</h3>
+            <code>{{ endpoint }}</code>
+            <el-button size="small" @click="copyText(endpoint, '连接地址')"><AppIcon name="copy"/>复制连接地址</el-button>
+            <p class="hint">通过公网连接时，请使用启用了 HTTPS 的面板地址。</p>
+            <h3>传输方式</h3>
+            <p>Streamable HTTP</p>
+            <h3>鉴权请求头</h3>
+            <code>Authorization: Bearer &lt;令牌&gt;</code>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-h"><h2>客户端令牌 <span class="tag">{{ settings.tokens.length }}</span></h2></div>
+          <el-form label-position="top" class="panel-b" :disabled="!!pending || !!issuedToken" @submit.prevent="createToken">
+            <el-form-item label="令牌名称" required>
+              <el-input v-model="name" name="mcp_token_name" placeholder="例如 运维助手" required :aria-describedby="nameHintId"/>
+              <span :id="nameHintId" class="hint">建议每个客户端使用单独的令牌。每枚令牌都可调用全部 MCP 工具，能访问的宿主机文件与面板管理员相同。</span>
+            </el-form-item>
+            <el-button native-type="submit" type="primary" :disabled="!name.trim() || !!issuedToken" :loading="pending === 'create'"><AppIcon name="key"/>签发令牌</el-button>
+          </el-form>
+          <div v-for="token in settings.tokens" :key="token.id" class="panel-f">
+            <b>{{ token.name }}</b>
+            <el-button text type="danger" :aria-label="'撤销令牌 ' + token.name" :disabled="!!pending" :loading="pending === 'revoke' && token.id === revokeTarget?.id" @click="confirmRevoke(token)">撤销</el-button>
+          </div>
+        </section>
       </div>
-      <table v-if="settings?.tokens.length" class="rtable mcp-tokens">
-        <thead><tr><th scope="col">令牌名称</th><th scope="col" class="actions">操作</th></tr></thead>
-        <tbody>
-          <tr v-for="token in settings.tokens" :key="token.id">
-            <td class="first">{{ token.name }}</td>
-            <td class="actions">
-              <el-button text type="danger" :aria-label="`撤销令牌 ${token.name}`" :disabled="!!pending"
-                :loading="pending === 'revoke' && token.id === revokeTarget?.id" @click="confirmRevoke(token)">撤销</el-button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
     </ListState>
-  </section>
+  </div>
   <dialog ref="revokeDialog" class="panel mcp-revoke-dialog" :aria-labelledby="revokeTitleId">
     <div class="panel-h"><h2 :id="revokeTitleId">撤销令牌</h2></div>
     <div class="panel-b form">
@@ -156,3 +154,12 @@ async function copyText(value: string, label: string) {
     </div>
   </dialog>
 </template>
+
+<style scoped>
+code { display: block; padding: 10px 12px; background: var(--wash); color: var(--ink); border-radius: 8px; margin: 10px 0; user-select: all; }
+h3 { font-size: 14px; margin-bottom: 6px; }
+h3:not(:first-child) { margin-top: 20px; }
+.panel-f b { overflow-wrap: anywhere; }
+.mcp-revoke-dialog p { overflow-wrap: anywhere; }
+.mcp-revoke-dialog p + p { margin-top: 8px; }
+</style>

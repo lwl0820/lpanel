@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage } from 'element-plus'
 import { domains } from '../domain-api'
 import { errorText, formatBytes } from '../format'
 import { programs, type Program, type ProgramAction, type ProgramPort, type ProgramRuntime, type ProgramSettings } from '../programs-api'
@@ -53,9 +53,7 @@ const { operation: supervisorOperation, track: trackSupervisor } = useOperation(
 const installingSupervisor = ref(false)
 
 const menu = computed<MenuItem[]>(() => [
-  { label: '启动设置', icon: 'settings', onSelect: () => { tab.value = 'settings' } },
-  { label: '重启', icon: 'restart', disabled: !canRestart.value, onSelect: () => runAction('restart') },
-  { label: '复制程序', icon: 'projects', onSelect: () => openDialog('copy') },
+  { label: '复制程序', icon: 'copy', onSelect: () => openDialog('copy') },
   { label: '删除程序', icon: 'trash', danger: true, divided: true, onSelect: () => openDialog('delete') },
 ])
 const status = computed(() => current.value?.status ?? 'unknown')
@@ -296,125 +294,126 @@ async function bindingDone(result: BindResult) {
 </script>
 
 <template>
-  <PageHeader title="程序管理" description="管理直接运行在服务器上的程序。">
-    <el-button type="primary" :disabled="loading || !!listError" @click="openDialog('create')"><AppIcon name="plus"/>新建程序</el-button>
-  </PageHeader>
+  <div class="page">
+    <PageHeader title="程序管理">
+      <el-button type="primary" :disabled="loading || !!listError" @click="openDialog('create')"><AppIcon name="plus"/>新建程序</el-button>
+    </PageHeader>
 
-  <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-  <OperationBanner v-if="installingSupervisor || supervisorOperation?.status === 'failed'" :operation="supervisorOperation" label="安装并启动 Supervisor" @close="supervisorOperation = null"/>
-  <div v-if="dependencyError && !(installingSupervisor && supervisorOperation?.status === 'running')" class="banner program-supervisor" role="alert">
-    <AppIcon name="alert"/>
-    <div class="txt">
-      <strong>Supervisor 未就绪，暂时无法启停程序</strong>
-      <p>面板会按需安装 Supervisor，并将服务设为开机自启。</p>
-      <details><summary>查看连接详情</summary>{{ dependencyError }}</details>
+    <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
+    <OperationBanner v-if="installingSupervisor || supervisorOperation?.status === 'failed'" :operation="supervisorOperation" label="安装并启动 Supervisor" @close="supervisorOperation = null"/>
+    <div v-if="dependencyError && !(installingSupervisor && supervisorOperation?.status === 'running')" class="banner warn" role="alert">
+      <AppIcon name="alert"/>
+      <div class="txt">
+        <strong>Supervisor 未就绪，暂时无法启停程序</strong>
+        <p>面板会按需安装 Supervisor，并将服务设为开机自启。</p>
+        <details><summary>查看连接详情</summary>{{ dependencyError }}</details>
+      </div>
+      <el-button type="primary" :loading="installingSupervisor" @click="installSupervisor">安装并启动 Supervisor</el-button>
     </div>
-    <el-button type="primary" :loading="installingSupervisor" @click="installSupervisor">安装并启动 Supervisor</el-button>
-  </div>
 
-  <ListState :loading="loading" :error="listError" :empty="!entries.length" icon="play" title="还没有程序" description="创建程序后，可上传文件并设置启动方式。" @retry="load">
-    <div class="program-management">
-      <div class="program-split">
-        <section class="panel program-list-panel" aria-label="程序列表">
-          <div class="program-list-heading"><h2>程序列表</h2><span>{{ entries.length }}</span></div>
-          <ul class="program-list">
-            <li v-for="item in entries" :key="item.id">
-              <button type="button" class="program-choice" :aria-pressed="selectedId === item.id" @click="selectProgram(item.id)">
-                <strong>{{ item.name }}</strong>
-                <span class="pill program-status" :class="statuses[item.status].color">{{ statuses[item.status].label }}</span>
-                <small v-if="item.entry" class="mono">{{ item.entry }}</small>
-              </button>
-            </li>
-          </ul>
-        </section>
-
-        <section v-if="current" class="panel program-detail" aria-label="程序详情">
-          <div class="program-line">
-            <div class="program-header">
-              <div class="program-identity">
-                <span class="program-mark"><AppIcon name="play"/></span>
-                <h2>{{ current.name }}</h2>
-                <span class="pill program-status" :class="statuses[current.status].color">{{ statuses[current.status].label }}</span>
+    <div :class="{ panel: loading || listError || !entries.length }">
+      <ListState :loading="loading" :error="listError" :empty="!entries.length" icon="terminal" title="还没有程序" description="创建程序后，上传程序文件并设置启动方式。" @retry="load">
+        <div v-if="current" class="page">
+          <section class="panel">
+            <div class="panel-h">
+              <div class="program-picker">
+                <el-select :model-value="current.id" filterable aria-label="切换程序" @update:model-value="selectProgram">
+                  <el-option v-for="item in entries" :key="item.id" :value="item.id" :label="item.name">
+                    <span class="choice">{{ item.name }}<span :class="['pill',statuses[item.status].color]">{{ statuses[item.status].label }}</span></span>
+                  </el-option>
+                </el-select>
+                <span :class="['pill',statuses[current.status].color]">{{ statuses[current.status].label }}</span>
               </div>
-              <small class="mono muted">{{ current.entry || '未设置主程序' }}</small>
-            </div>
-            <div class="program-actions">
-              <el-button :type="primaryAction === 'start' ? 'primary' : 'default'" :loading="pendingAction === primaryAction" :disabled="!!pendingAction || !!dependencyError || transitioning || (primaryAction === 'start' && !current.entry)" @click="runAction(primaryAction)">
-                <AppIcon :name="primaryAction === 'start' ? 'play' : 'stop'"/>{{ actionLabels[primaryAction] }}
-              </el-button>
-              <RowMenu :label="current.name" :items="menu" trigger-text="更多" :disabled="!!pendingAction"/>
-            </div>
-          </div>
-          <p v-if="detailError || actionError || (!dependencyError && current.status_message)" class="program-feedback" :class="{ 'program-danger': detailError || actionError || status === 'failed' }" :role="detailError || actionError || status === 'failed' ? 'alert' : 'status'">{{ detailError || actionError || (!dependencyError && current.status_message) }}</p>
-
-          <dl class="program-metrics" aria-label="主进程运行信息">
-            <div v-for="metric in metrics" :key="metric.label">
-              <dt>{{ metric.label }}</dt>
-              <dd>{{ metric.value }}</dd>
-            </div>
-          </dl>
-          <p class="program-metric-note">仅统计主进程</p>
-
-          <div class="program-line program-tools">
-            <div class="program-ports">
-              <span>监听端口</span>
-              <template v-if="status === 'running' && runtime?.ports.length">
-                <button v-for="port in runtime.ports" :key="`${port.address}:${port.port}`" type="button" class="program-port mono" :aria-label="`为 ${port.address} 的 ${port.port} 端口绑定域名`" :title="`为 ${port.address} 的 ${port.port} 端口绑定域名`" :disabled="certificateBusy" @click="bindPort(current, port)">
-                  {{ runtime.ports.filter(item => item.port === port.port).length > 1 ? `${port.address.includes(':') ? `[${port.address}]` : port.address}:${port.port}` : `:${port.port}` }}
-                </button>
-              </template>
-              <span v-else>—</span>
-            </div>
-            <RouterLink class="program-directory" :to="{ path: '/server/files', query: { path: current.directory } }"><AppIcon name="folder"/>打开目录</RouterLink>
-          </div>
-          <p v-if="runtimeError && runtimeError !== current.status_message && runtimeError !== dependencyError" class="program-feedback" role="status">{{ runtimeError }}</p>
-
-          <el-tabs v-model="tab" :key="current.id" class="program-tabs" aria-label="程序详情标签">
-            <el-tab-pane name="logs" label="运行日志">
-              <div v-if="tab === 'logs'">
-                <div class="program-log-heading"><span>最近输出</span><span role="status">{{ logStatus }}</span></div>
-                <p v-if="logError" role="alert" class="program-feedback program-danger">{{ logError }}</p>
-                <pre ref="logsNode" class="program-log" tabindex="0" aria-label="运行日志">{{ logText || (logStatus === '跟踪中' ? '暂无日志' : '') }}</pre>
+              <div class="actions">
+                <el-button :type="primaryAction === 'start' ? 'primary' : 'default'" :loading="pendingAction === primaryAction"
+                  :disabled="!!pendingAction || !!dependencyError || transitioning || (primaryAction === 'start' && !current.entry)" @click="runAction(primaryAction)">
+                  <AppIcon :name="primaryAction === 'start' ? 'play' : 'stop'"/>{{ actionLabels[primaryAction] }}
+                </el-button>
+                <el-button :disabled="!!pendingAction || !canRestart" :loading="pendingAction === 'restart'" @click="runAction('restart')"><AppIcon name="restart"/>重启</el-button>
+                <RowMenu :label="current.name + ' 更多操作'" :items="menu" :disabled="!!pendingAction"/>
               </div>
-            </el-tab-pane>
-            <el-tab-pane name="settings" label="启动设置">
+            </div>
+            <div class="panel-b">
+              <div class="identity">
+                <div class="resource-heading">
+                  <span class="tile"><AppIcon name="terminal"/></span>
+                  <div>
+                    <b>{{ current.name }}</b>
+                    <p v-if="current.entry" class="mono muted">{{ current.entry }}</p>
+                    <button v-else class="link" @click="tab = 'settings'">设置主程序<AppIcon name="arrow"/></button>
+                  </div>
+                </div>
+                <router-link class="link" :to="{ path: '/server/files', query: { path: current.directory } }"><AppIcon name="folder"/>打开目录</router-link>
+              </div>
+              <p v-if="detailError || actionError || (!dependencyError && current.status_message)" class="program-feedback" :class="{ danger: detailError || actionError || status === 'failed' }" :role="detailError || actionError || status === 'failed' ? 'alert' : 'status'">{{ detailError || actionError || current.status_message }}</p>
+              <dl class="program-metrics" aria-label="主进程运行信息">
+                <div v-for="metric in metrics" :key="metric.label">
+                  <dt>{{ metric.label }}</dt><dd>{{ metric.value }}</dd>
+                </div>
+              </dl>
+              <div class="ports-row">
+                <span class="muted">监听端口</span>
+                <template v-if="status === 'running' && runtime?.ports.length">
+                  <button v-for="port in runtime.ports" :key="port.address + ':' + port.port" class="tag ok" :title="'为 ' + port.address + ' 的 ' + port.port + ' 端口绑定域名'" :aria-label="'为 ' + port.address + ' 的 ' + port.port + ' 端口绑定域名'" :disabled="certificateBusy" @click="bindPort(current, port)">
+                    <AppIcon name="link"/>{{ port.address.includes(':') ? '[' + port.address + ']' : port.address }}:{{ port.port }}
+                  </button>
+                </template>
+                <span v-else>—</span>
+                <span class="muted">仅统计主进程</span>
+              </div>
+              <p v-if="runtimeError && runtimeError !== current.status_message && runtimeError !== dependencyError" class="program-feedback" role="status">{{ runtimeError }}</p>
+            </div>
+          </section>
+          <section class="panel">
+            <div class="panel-h">
+              <div class="segments">
+                <button :aria-pressed="tab === 'logs'" @click="tab = 'logs'">运行日志</button>
+                <button :aria-pressed="tab === 'settings'" @click="tab = 'settings'">启动设置</button>
+              </div>
+              <span v-if="tab === 'logs'" class="muted" role="status">{{ logStatus }}</span>
+            </div>
+            <div v-if="tab === 'logs'" class="logs">
+              <p v-if="logError" role="alert" class="banner bad">{{ logError }}</p>
+              <pre ref="logsNode" class="program-log" tabindex="0" aria-label="运行日志">{{ logText || (logStatus === '跟踪中' ? '暂无日志' : '') }}</pre>
+            </div>
+            <div v-else class="panel-b">
               <el-form :model="settings" label-position="top" class="program-settings" @submit.prevent="saveSettings">
                 <el-form-item label="程序名称" required><el-input v-model="settings.name" :disabled="saving"/></el-form-item>
                 <el-form-item label="主程序（相对路径）">
                   <el-input v-model="settings.entry" class="mono-input" placeholder="例如 bin/server 或 start.sh" :disabled="saving"/>
-                  <p class="program-field-help">保存时会为所选文件添加执行权限。脚本需在首行指定解释器。</p>
+                  <p class="hint">保存时会为所选文件添加执行权限。脚本需在首行指定解释器。</p>
                 </el-form-item>
                 <el-form-item label="启动参数">
                   <el-input v-model="settings.args" class="mono-input" placeholder="例如 --port 8080" :disabled="saving"/>
-                  <p class="program-field-help">含空格的单个参数请用引号括起来。</p>
+                  <p class="hint">含空格的单个参数请用引号括起来。</p>
                 </el-form-item>
                 <el-form-item label="运行用户" required>
                   <el-input v-model="settings.run_user" :disabled="saving"/>
-                  <p class="program-field-help">使用服务器上已有的非特权用户。更换用户后，请核对已有文件和子目录的读写权限，确保新用户可以进入程序所需目录。</p>
+                  <p class="hint">使用服务器上已有的非特权用户。更换用户后，请核对已有文件和子目录的读写权限，确保新用户可以进入程序所需目录。</p>
                 </el-form-item>
-                <p v-if="status === 'running'" class="program-field-help">保存后，重启程序即可应用新设置。</p>
-                <p v-if="settingsError" role="alert" class="program-feedback program-danger">{{ settingsError }}</p>
+                <p v-if="status === 'running'" class="hint">保存后，重启程序即可应用新设置。</p>
+                <p v-if="settingsError" role="alert" class="form-error">{{ settingsError }}</p>
                 <el-button type="primary" native-type="submit" :loading="saving">保存设置</el-button>
               </el-form>
-            </el-tab-pane>
-          </el-tabs>
-        </section>
-      </div>
+            </div>
+          </section>
+        </div>
+      </ListState>
     </div>
-  </ListState>
+  </div>
 
   <el-dialog v-model="dialogOpen" :title="dialogTitle" width="min(520px, calc(100vw - 32px))" append-to-body :show-close="!submitting" :close-on-click-modal="!submitting" :close-on-press-escape="!submitting">
     <template v-if="dialog === 'delete'">
       <p>删除「{{ dialogTarget?.name }}」会停止程序，并移除托管设置及该程序的域名绑定。</p>
-      <p class="program-field-help">默认保留工作目录及其中的文件。</p>
+      <p class="hint">默认保留工作目录及其中的文件。</p>
       <el-checkbox v-model="removeFiles" :disabled="submitting">同时删除工作目录及其中的文件</el-checkbox>
       <p class="program-dialog-path mono">{{ dialogTarget?.directory }}</p>
     </template>
     <el-form v-else label-position="top" @submit.prevent="submitDialog">
       <el-form-item label="程序名称" required><el-input v-model="dialogName" :disabled="submitting" autofocus/></el-form-item>
-      <p v-if="dialog === 'copy'" class="program-field-help">复制工作目录和启动设置。副本初始为停止状态，域名仍归原程序。</p>
+      <p v-if="dialog === 'copy'" class="hint">复制工作目录和启动设置。副本初始为停止状态，域名仍归原程序。</p>
     </el-form>
-    <p v-if="dialogError" role="alert" class="program-feedback program-danger">{{ dialogError }}</p>
+    <p v-if="dialogError" role="alert" class="form-error">{{ dialogError }}</p>
     <template #footer>
       <el-button :disabled="submitting" @click="dialogOpen = false">取消</el-button>
       <el-button :type="dialog === 'delete' ? 'danger' : 'primary'" :loading="submitting" @click="submitDialog">{{ dialog === 'delete' ? '删除' : dialog === 'copy' ? '复制' : '创建' }}</el-button>
@@ -423,3 +422,31 @@ async function bindingDone(result: BindResult) {
 
   <BindDomainDialog v-model:open="bindOpen" :preset="bindPreset" @done="bindingDone"/>
 </template>
+
+<style scoped>
+.program-picker,.choice,.identity,.ports-row { display: flex; align-items: center; gap: 12px; }
+.program-picker { min-width: 0; flex: 1 1 270px; }
+.program-picker .el-select { width: min(310px,100%); min-width: 0; }
+.choice { justify-content: space-between; }
+.identity { flex-wrap: wrap; justify-content: space-between; }
+.resource-heading b { font-size: 17px; }
+.program-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 22px 0 14px; gap: 12px; }
+.program-metrics div { background: var(--wash); border-radius: 12px; padding: 16px; }
+dt, .ports-row { color: var(--muted); font-size: 13px; }
+dd { font-size: 21px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.ports-row { flex-wrap: wrap; }
+.ports-row .tag { padding: 6px 9px; overflow-wrap: anywhere; }
+.ports-row .tag:hover { background: var(--el-color-primary-light-8); }
+.ports-row span:last-child { margin-left: auto; }
+.program-feedback { margin-top: 12px; overflow-wrap: anywhere; }
+.program-log { border-radius: 0 0 var(--radius) var(--radius); min-height: 220px; height: 34vh; padding: var(--pad); }
+.program-settings { max-width: 760px; }
+.program-settings .el-button { margin-top: 14px; }
+.program-dialog-path { background: var(--wash); padding: 12px; margin-top: 12px; border-radius: 8px; }
+summary { cursor: pointer; }
+@media(max-width:680px) {
+  .program-metrics { grid-template-columns: 1fr 1fr; }
+  .program-metrics div { padding: 12px; }
+  dd { font-size: 18px; }
+}
+</style>

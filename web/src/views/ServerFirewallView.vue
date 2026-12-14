@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElMessageBox } from 'element-plus'
 import { serverFirewall, type FirewallRule, type FirewallRuleInput, type FirewallStatus } from '../server-firewall-api'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
@@ -74,77 +74,92 @@ async function removeRule(rule: FirewallRule) {
 </script>
 
 <template>
-  <PageHeader title="防火墙" description="">
-    <el-button :loading="loading && !pending" :disabled="busy" @click="load"><AppIcon v-if="!loading" name="refresh"/>刷新</el-button>
-  </PageHeader>
-
-  <div v-if="!status" class="panel">
-    <ListState :loading="loading" :error="loadError" @retry="load"/>
+  <div class="page">
+    <PageHeader title="防火墙">
+      <el-button :loading="loading && !pending" :disabled="busy" @click="load"><AppIcon v-if="!loading" name="refresh"/>刷新</el-button>
+    </PageHeader>
+    <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon/>
+    <div v-if="!status" class="panel">
+      <ListState :loading="loading" :error="loadError" @retry="load"/>
+    </div>
+    <template v-else>
+      <section class="panel panel-b">
+        <div class="setting-line">
+          <div class="resource-heading">
+            <span class="tile" :class="status.available && status.enabled ? 'ok' : 'idle'"><AppIcon name="firewall"/></span>
+            <div>
+              <h2>防火墙{{ !status.available ? '不可用' : status.enabled ? '已启用' : '未启用' }}</h2>
+              <p v-if="status.panel_port" class="sub">面板端口 {{ status.panel_port }} / TCP</p>
+            </div>
+          </div>
+          <el-button v-if="status.available" :type="status.enabled ? 'default' : 'primary'" :loading="pending === 'toggle'" :disabled="busy" @click="toggle">
+            {{ status.enabled ? '停用防火墙' : '启用防火墙' }}
+          </el-button>
+        </div>
+        <p v-if="status.message || !status.available" class="banner warn" role="status">{{ status.message || '暂时无法管理本机防火墙' }}</p>
+      </section>
+      <section v-if="status.available || status.rules.length" class="panel">
+        <div class="panel-h">
+          <h2>入站规则 <span class="tag">{{ status.rules.length }}</span></h2>
+          <span v-if="status.available && !status.enabled" class="pill warn">启用防火墙后生效</span>
+        </div>
+        <el-form v-if="status.available && !status.message" :model="draft" :disabled="busy" label-position="top" class="panel-b firewall-form" novalidate @submit.prevent="addRule">
+          <el-form-item label="端口" for="firewall-port">
+            <el-input id="firewall-port" v-model="draft.port" type="number" min="1" max="65535" step="1" placeholder="1 – 65535" required/>
+          </el-form-item>
+          <el-form-item label="协议" for="firewall-protocol">
+            <el-select id="firewall-protocol" v-model="draft.protocol">
+              <el-option label="TCP" value="tcp"/><el-option label="UDP" value="udp"/>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="处理方式" for="firewall-action">
+            <el-select id="firewall-action" v-model="draft.action">
+              <el-option label="允许" value="allow"/><el-option label="拒绝" value="deny"/>
+            </el-select>
+          </el-form-item>
+          <el-button type="primary" native-type="submit" :loading="pending === 'add'" :disabled="busy"><AppIcon v-if="pending !== 'add'" name="plus"/>添加规则</el-button>
+        </el-form>
+        <ListState :loading="false" error="" :empty="!status.rules.length" icon="firewall" :title="status.message ? '无法确认入站规则' : '暂无入站规则'">
+          <div class="tbl-wrap" :aria-busy="busy">
+            <table class="rtable" aria-label="入站规则">
+              <thead><tr><th>端口 / 协议</th><th>规则</th><th>来源</th><th>处理方式</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="rule in status.rules" :key="rule.id">
+                  <td><strong>{{ rule.port || '—' }}</strong> <span v-if="rule.protocol" class="tag">{{ rule.protocol.toUpperCase() }}</span></td>
+                  <td data-label="规则">{{ rule.description || '—' }}</td>
+                  <td data-label="来源">{{ rule.source || '—' }}</td>
+                  <td data-label="处理方式">
+                    <div><span :class="['tag',!rule.action ? 'idle' : rule.action === 'allow' ? 'ok' : 'bad']">{{ actions[rule.action || ''] || '—' }}</span></div>
+                  </td>
+                  <td>
+                    <div class="row-act">
+                      <el-button v-if="status.available && rule.removable" type="danger" text size="small" :disabled="busy" :aria-label="'删除规则 ' + ruleLabel(rule)" @click="removeRule(rule)">删除</el-button>
+                      <span v-else class="muted">仅可查看</span>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </ListState>
+      </section>
+    </template>
   </div>
-  <section v-else class="panel">
-    <div class="panel-h firewall-heading">
-      <h2>防火墙状态</h2>
-      <el-button v-if="status.available" :type="status.enabled ? 'default' : 'primary'" :loading="pending === 'toggle'" :disabled="busy" @click="toggle">
-        <AppIcon v-if="pending !== 'toggle'" :name="status.enabled ? 'stop' : 'play'"/>{{ status.enabled ? '停用防火墙' : '启用防火墙' }}
-      </el-button>
-    </div>
-    <dl class="panel-b kv">
-      <dt>当前状态</dt>
-      <dd><span class="pill" :class="status.available && status.enabled ? 'ok' : 'idle'">{{ !status.available ? '不可用' : status.enabled ? '已启用' : '未启用' }}</span></dd>
-      <template v-if="status.panel_port">
-        <dt>面板端口</dt><dd class="num">{{ status.panel_port }} / TCP</dd>
-      </template>
-    </dl>
-    <div v-if="status.message || !status.available" class="panel-f firewall-note">
-      <p class="muted">{{ status.message || '暂时无法管理本机防火墙' }}</p>
-    </div>
-  </section>
-
-  <el-alert v-if="actionError" :title="actionError" type="error" :closable="false" show-icon/>
-
-  <section v-if="status && (status.available || status.rules.length)" class="panel firewall-rules">
-    <div class="panel-h firewall-heading">
-      <h2 id="firewall-rules-heading">入站规则</h2>
-      <span v-if="status.available && !status.enabled" class="muted">待生效（防火墙未启用）</span>
-    </div>
-    <el-form v-if="status.available && !status.message" :model="draft" :disabled="busy" label-position="top" class="panel-b firewall-form" novalidate @submit.prevent="addRule">
-      <el-form-item label="端口" for="firewall-port">
-        <el-input id="firewall-port" v-model="draft.port" type="number" min="1" max="65535" step="1" required/>
-      </el-form-item>
-      <el-form-item label="协议" for="firewall-protocol">
-        <el-select id="firewall-protocol" v-model="draft.protocol">
-          <el-option label="TCP" value="tcp"/><el-option label="UDP" value="udp"/>
-        </el-select>
-      </el-form-item>
-      <el-form-item label="处理方式" for="firewall-action">
-        <el-select id="firewall-action" v-model="draft.action">
-          <el-option label="允许" value="allow"/><el-option label="拒绝" value="deny"/>
-        </el-select>
-      </el-form-item>
-      <el-button type="primary" native-type="submit" :loading="pending === 'add'" :disabled="busy"><AppIcon v-if="pending !== 'add'" name="plus"/>添加规则</el-button>
-    </el-form>
-    <ListState :loading="false" error="" :empty="!status.rules.length" icon="cert" :title="status.message ? '无法确认入站规则' : '暂无入站规则'">
-      <div class="tbl-wrap firewall-table-region" tabindex="0" role="region" aria-labelledby="firewall-rules-heading" :aria-busy="busy">
-        <table class="firewall-table" role="table">
-          <caption class="sr">本机防火墙入站规则</caption>
-          <thead role="rowgroup"><tr role="row">
-            <th scope="col" role="columnheader">规则</th><th scope="col" role="columnheader">端口 / 协议</th>
-            <th scope="col" role="columnheader">来源</th><th scope="col" role="columnheader">处理方式</th><th scope="col" role="columnheader">操作</th>
-          </tr></thead>
-          <tbody role="rowgroup">
-            <tr v-for="rule in status.rules" :key="rule.id" role="row">
-              <th class="firewall-rule-name" scope="row" role="rowheader">{{ rule.description }}</th>
-              <td role="cell"><span class="firewall-cell-label" aria-hidden="true">端口 / 协议</span>{{ rule.port ? `${rule.port}${rule.protocol ? ` / ${rule.protocol.toUpperCase()}` : ''}` : rule.protocol?.toUpperCase() || '—' }}</td>
-              <td role="cell"><span class="firewall-cell-label" aria-hidden="true">来源</span>{{ rule.source || '—' }}</td>
-              <td role="cell"><span class="firewall-cell-label" aria-hidden="true">处理方式</span>{{ actions[rule.action || ''] || '—' }}</td>
-              <td class="actions" role="cell">
-                <el-button v-if="status.available && rule.removable" type="danger" plain size="small" :disabled="busy" :aria-label="`删除规则：${ruleLabel(rule)}`" @click="removeRule(rule)">删除</el-button>
-                <span v-else class="muted">仅可查看</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
-  </section>
 </template>
+
+<style scoped>
+.banner { margin-top: 18px; }
+.firewall-form { display: grid; grid-template-columns: 1.5fr 1fr 1fr auto; align-items: end; gap: 14px; }
+.firewall-form .el-form-item { margin: 0; }
+th:nth-child(2) { width: 32%; }
+th:last-child { width: 110px; }
+td strong { margin-right: 6px; }
+@media (max-width: 980px) {
+  tr { position: relative; }
+  .row-act { position: absolute; right: 8px; top: 10px; }
+  td:first-child { padding-right: 82px; }
+}
+@media (max-width: 640px) {
+  .firewall-form { grid-template-columns: 1fr 1fr; }
+}
+</style>

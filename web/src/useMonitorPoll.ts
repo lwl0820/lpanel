@@ -1,30 +1,34 @@
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import { errorText } from './format'
 
 export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string) {
   const data = shallowRef<T>()
   const error = ref('')
   const loading = ref(true)
-  const controller = new AbortController()
-  let timer: number | undefined
+  const paused = ref(false)
 
-  async function refresh() {
-    window.clearTimeout(timer)
-    try {
-      data.value = await read(controller.signal)
-      error.value = ''
-    } catch (e) {
-      if (!controller.signal.aborted) error.value = errorText(e, fallback)
-    } finally {
-      loading.value = false
-      if (!controller.signal.aborted) timer = window.setTimeout(refresh, 5000)
+  watch(paused, (stopped, _, onCleanup) => {
+    if (stopped) return
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    async function refresh() {
+      try {
+        data.value = await read(controller.signal)
+        error.value = ''
+      } catch (e) {
+        if (!controller.signal.aborted) error.value = errorText(e, fallback)
+      } finally {
+        loading.value = false
+        if (!controller.signal.aborted) timer = setTimeout(refresh, 5000)
+      }
     }
-  }
 
-  onMounted(refresh)
-  onUnmounted(() => {
-    controller.abort()
-    window.clearTimeout(timer)
-  })
-  return { data, error, loading }
+    void refresh()
+    onCleanup(() => {
+      controller.abort()
+      clearTimeout(timer)
+    })
+  }, { immediate: true })
+  return { data, error, loading, paused }
 }

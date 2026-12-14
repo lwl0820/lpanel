@@ -19,12 +19,22 @@ describe('daysLeft', () => {
   test('已过期为负数', () => expect(daysLeft(at(-2), now)).toBe(-2))
 })
 describe('certState', () => {
-  test('5 种状态', () => {
+  test('证书状态', () => {
     expect(certState(binding(), now)).toBe('valid')
     expect(certState(binding({ expires_at: at(5) }), now)).toBe('expiring')
     expect(certState(binding({ certificate_status: 'requesting' }), now)).toBe('requesting')
     expect(certState(binding({ certificate_status: 'failed' }), now)).toBe('failed')
     expect(certState(binding({ certificate_status: 'disabled' }), now)).toBe('disabled')
+  })
+  test('区分已过期和不到一天到期的证书，续期按紧急程度排序', () => {
+    const expired = binding({ expires_at: at(-0.1) })
+    const today = binding({ expires_at: at(0.5) })
+    expect(certState(expired, now)).toBe('expired')
+    expect(certState(today, now)).toBe('expiring')
+    expect(overviewTodos([today, expired], upgrade(false), now)).toEqual([
+      { kind: 'cert-expiring', binding: expired, days: -1 },
+      { kind: 'cert-expiring', binding: today, days: 0 },
+    ])
   })
   test('30 天边界', () => {
     expect(certState(binding({ expires_at: at(30) }), now)).toBe('expiring')

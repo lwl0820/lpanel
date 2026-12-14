@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, shallowReactive, useTemplateRef, watch } from 'vue'
+import {
+  ElAlert, ElButton, ElCheckbox, ElDialog, ElDrawer, ElForm,
+  ElFormItem, ElInput, vLoading, ElMessage, type ButtonInstance, type FormInstance,
+  type FormRules,
+} from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, type ButtonInstance, type FormInstance, type FormRules } from 'element-plus'
 import { projects, type ContainerAction, type Project, type ProjectContainer, type ProjectPort, type ProjectSaveResult } from '../projects-api'
 import { domains, type Binding } from '../domain-api'
 import { useOperation } from '../useOperation'
 import { errorText, formatTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
+import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ListState from '../components/ListState.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
@@ -74,12 +79,24 @@ async function load() {
     loading.value = false
   }
 }
-// 概览“开始使用”跳转时带 ?new=1，直接打开新建
+// 概览跳转时带 ?new=1，直接打开新建
 const route = useRoute()
 const router = useRouter()
 onMounted(() => { void load() })
 async function reload() { loading.value = true; await load() }
 const domainsOf = (id: string) => bindings.value.filter(b => b.kind === 'project' && b.resource_id === id)
+const query = ref('')
+const filter = ref('全部')
+const visible = computed(() => {
+  const term = query.value.trim().toLowerCase()
+  return rows.value.filter(({ item, summary, containers }) => {
+    if (filter.value === '运行中' && summary.tone !== 'ok') return false
+    if (filter.value === '需关注' && !['warn', 'bad'].includes(summary.tone)) return false
+    if (filter.value === '未运行' && summary.tone !== 'idle') return false
+    return !term || item.name.toLowerCase().includes(term) || domainsOf(item.id).some(b => b.domain.includes(term))
+      || containers.some(c => c.Name.toLowerCase().includes(term))
+  })
+})
 const verbs = { start: ['启动', '已启动'], stop: ['停止', '已停止'], restart: ['重启', '已重启'], 'upgrade-images': ['升级镜像', '镜像升级完成'], delete: ['删除', '已删除'] }
 const changingContainer = ref('')
 async function changeContainer(project: Project, container: ProjectContainer) {
@@ -271,10 +288,9 @@ const importOpen = ref(false)
 const importing = ref(false)
 const importError = ref('')
 const archiveInput = useTemplateRef('archiveInput')
-const exportFrame = useTemplateRef('exportFrame')
 
-function showExportError() {
-  const response = exportFrame.value?.contentDocument
+function showExportError(event: globalThis.Event) {
+  const response = (event.currentTarget as globalThis.HTMLIFrameElement).contentDocument
   if (response?.URL === 'about:blank') return
   // ZIP 响应交给浏览器下载，只有错误页面会在框架里加载。
   let message = '无法导出项目，请稍后重试'
@@ -357,92 +373,86 @@ watch(() => route.query.new, (value) => {
 }, { immediate: true })
 </script>
 <template>
-  <PageHeader title="编排项目" description="用 Docker Compose 部署和管理应用。">
-    <el-button :disabled="busy || loading" @click="reload"><AppIcon name="refresh"/>刷新</el-button>
-    <el-button :disabled="busy || importing" @click="importError = ''; importOpen = true"><AppIcon name="upload"/>导入</el-button>
-    <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>创建</el-button>
-  </PageHeader>
-  <iframe ref="exportFrame" name="project-export" title="项目导出" sandbox="allow-same-origin allow-downloads" hidden @load="showExportError"/>
-  <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-  <div class="panel">
-    <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="projects" title="还没有编排项目" description="新建项目时粘贴 Compose 配置，面板会自动部署。" @retry="reload">
-      <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>创建</el-button></template>
-      <div class="tbl-wrap">
-        <table class="rtable project-table">
-          <thead><tr><th scope="col">项目</th><th scope="col">运行状态</th><th scope="col">配置更新时间</th><th scope="col"><span class="sr">操作</span></th></tr></thead>
-          <tbody>
-            <template v-for="{ item, runtime, containers, hasActiveContainer, summary } in rows" :key="item.id">
-              <tr>
-                <td class="first">
-                  <div class="project-name">
-                    <button
-                      type="button"
-                      class="icon-btn project-expand"
-                      :aria-expanded="expanded.has(item.id)"
-                      :aria-controls="`project-containers-${item.id}`"
-                      :aria-label="`${expanded.has(item.id) ? '收起' : '展开'} ${item.name} 的容器`"
-                      :title="expanded.has(item.id) ? '收起容器' : '展开容器'"
-                      @click="expanded.has(item.id) ? expanded.delete(item.id) : expanded.add(item.id)"
-                    ><AppIcon name="chevron"/></button>
+  <div class="page">
+    <PageHeader title="编排项目">
+      <el-button :disabled="busy || loading" title="刷新" aria-label="刷新项目" @click="reload"><AppIcon name="refresh"/></el-button>
+      <el-button :disabled="busy || importing" @click="importError = ''; importOpen = true"><AppIcon name="upload"/>导入</el-button>
+      <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建项目</el-button>
+    </PageHeader>
+    <iframe name="project-export" title="项目导出" sandbox="allow-same-origin allow-downloads" hidden @load="showExportError"/>
+    <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
+    <div :class="{ panel: !items.length || loadError || loading }">
+      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="projects" title="还没有编排项目" description="粘贴 Docker Compose 配置，或导入已有的项目压缩包。" @retry="reload">
+        <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建项目</el-button></template>
+        <div class="list-tools">
+          <div class="segments">
+            <button v-for="key in ['全部','运行中','未运行','需关注']" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ key }}</button>
+          </div>
+          <FilterField v-model="query" placeholder="搜索项目、容器或域名"/>
+        </div>
+        <p v-if="!visible.length" class="no-match">没有匹配的项目</p>
+        <article v-for="{item,runtime,containers,hasActiveContainer,summary} in visible" :key="item.id" class="panel project">
+          <div class="project-main">
+            <div class="resource-heading">
+              <div class="tile"><AppIcon name="projects"/></div>
+              <div>
+                <h2>{{ item.name }} <span :class="['pill',summary.tone]">{{ summary.label }}</span></h2>
+                <span class="sub">配置更新于 {{ formatTime(item.updated_at) }}</span>
+              </div>
+            </div>
+            <div class="row-act">
+              <el-button size="small" :disabled="busy || runtime?.state !== 'ready'" @click="action(item,hasActiveContainer ? 'stop' : 'start')">
+                <AppIcon :name="hasActiveContainer ? 'stop' : 'play'"/>{{ hasActiveContainer ? '停止' : '启动' }}
+              </el-button>
+              <el-button size="small" :disabled="busy || !containers.length" @click="action(item,'restart')"><AppIcon name="restart"/>重启</el-button>
+              <el-button size="small" :disabled="busy" @click="edit(item)"><AppIcon name="edit"/>编辑</el-button>
+              <el-button tag="a" size="small" :href="projects.exportURL(item.id)" :aria-label="'导出 ' + item.name" target="project-export"><AppIcon name="download"/>导出</el-button>
+              <RowMenu :items="menu(item)" :label="item.name + ' 更多操作'" :disabled="busy"/>
+            </div>
+          </div>
+          <div class="project-summary">
+            <button class="link" :aria-expanded="expanded.has(item.id)" :aria-controls="'containers-' + item.id"
+              :aria-label="(expanded.has(item.id) ? '收起' : '展开') + item.name + ' 的容器'"
+              @click="expanded.has(item.id) ? expanded.delete(item.id) : expanded.add(item.id)">
+              <AppIcon :name="expanded.has(item.id) ? 'down' : 'chevron'"/>
+              {{ runtime?.state === 'ready' ? containers.length + ' 个容器' : '容器详情' }}
+            </button>
+            <span v-for="b in domainsOf(item.id)" :key="b.id" class="tag"><AppIcon name="domains"/>{{ b.domain }}</span>
+            <button v-if="!domainsOf(item.id).length" class="link" :disabled="busy" @click="bind(item)"><AppIcon name="plus"/>绑定域名</button>
+          </div>
+          <div v-show="expanded.has(item.id)" :id="'containers-' + item.id" class="details">
+            <p v-if="!runtime || runtime.state === 'loading'" class="ports-empty" role="status">正在读取容器状态…</p>
+            <div v-else-if="runtime.state === 'failed'" class="banner bad" role="alert">
+              <span class="txt">{{ runtime.message }}</span><button class="link" @click="refreshStatus(item.id)">重试</button>
+            </div>
+            <p v-else-if="!containers.length" class="ports-empty">暂无容器</p>
+            <table v-else class="rtable">
+              <thead><tr><th>容器 / 服务</th><th>运行状态</th><th>健康检查</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="container in containers" :key="container.ID || container.Name">
+                  <td><b>{{ container.Name }}</b><span class="sub">{{ container.Service }}</span></td>
+                  <td data-label="运行状态">
                     <div>
-                      <span class="name">{{ item.name }}</span>
-                      <span v-for="b in domainsOf(item.id)" :key="b.id" class="sub">{{ b.domain }}</span>
-                      <span v-if="!domainsOf(item.id).length" class="sub">未绑定域名</span>
+                      <span v-if="container.State === 'exited' && container.ExitCode !== 0" class="pill bad">已退出（代码 {{ container.ExitCode }}）</span>
+                      <span v-else :class="['pill',containerStates[container.State]?.tone ?? 'idle']">{{ containerStates[container.State]?.label ?? '状态未知' }}</span>
                     </div>
-                  </div>
-                </td>
-                <td data-label="运行状态"><span :class="['pill', summary.tone]">{{ summary.label }}</span></td>
-                <td data-label="配置更新" class="muted num">{{ formatTime(item.updated_at) }}</td>
-                <td class="actions">
-                  <span class="row-act">
-                    <el-button size="small" :disabled="busy || runtime?.state !== 'ready'" @click="action(item, hasActiveContainer ? 'stop' : 'start')">
-                      <AppIcon :name="hasActiveContainer ? 'stop' : 'play'"/>{{ hasActiveContainer ? '停止' : '启动' }}
-                    </el-button>
-                    <el-button size="small" :disabled="busy || !containers.length" @click="action(item, 'restart')"><AppIcon name="restart"/>重启</el-button>
-                    <el-button size="small" :disabled="busy" @click="edit(item)"><AppIcon name="edit"/>编辑</el-button>
-                    <el-button tag="a" size="small" :href="projects.exportURL(item.id)" :aria-label="`导出 ${item.name}`" target="project-export"><AppIcon name="download"/>导出</el-button>
-                    <RowMenu :items="menu(item)" :label="item.name" :disabled="busy"/>
-                  </span>
-                </td>
-              </tr>
-              <tr v-show="expanded.has(item.id)" :id="`project-containers-${item.id}`" class="project-detail">
-                <td colspan="4">
-                  <template v-if="expanded.has(item.id)">
-                    <p v-if="!runtime || runtime.state === 'loading'" class="ports-empty" role="status">正在读取容器状态…</p>
-                    <p v-else-if="runtime.state === 'failed'" class="ports-empty" role="alert">{{ runtime.message }}</p>
-                    <p v-else-if="!containers.length" class="ports-empty">暂无容器</p>
-                    <div v-else class="ports">
-                      <table class="rtable container-table" :aria-label="`${item.name} 的容器`">
-                        <thead><tr><th scope="col">容器</th><th scope="col">服务</th><th scope="col">状态</th><th scope="col">健康检查</th><th scope="col"><span class="sr">操作</span></th></tr></thead>
-                        <tbody>
-                          <tr v-for="container in containers" :key="container.ID || container.Name">
-                            <td data-label="容器" class="mono">{{ container.Name }}</td>
-                            <td data-label="服务">{{ container.Service }}</td>
-                            <td data-label="状态">
-                              <span v-if="container.State === 'exited' && container.ExitCode !== 0" class="pill bad">已退出（代码 {{ container.ExitCode }}）</span>
-                              <span v-else :class="['pill', containerStates[container.State]?.tone ?? 'idle']">{{ containerStates[container.State]?.label ?? '状态未知' }}</span>
-                            </td>
-                            <td data-label="健康检查" :class="{ 'health-unhealthy': container.Health === 'unhealthy' }">{{ healthLabels[container.Health] ?? '—' }}</td>
-                            <td class="actions">
-                              <span class="row-act">
-                                <el-button v-if="container.ID && containerStates[container.State]?.action" size="small" :loading="changingContainer === container.ID" :disabled="busy" @click="changeContainer(item, container)">
-                                  {{ containerStates[container.State].action === 'start' ? '启动' : '停止' }}
-                                </el-button>
-                                <el-button size="small" :disabled="!container.ID" @click="openLogs(item, container)">查看日志</el-button>
-                              </span>
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
+                  </td>
+                  <td data-label="健康检查" :class="{ danger: container.Health === 'unhealthy' }">{{ healthLabels[container.Health] ?? '—' }}</td>
+                  <td>
+                    <div class="row-act">
+                      <el-button v-if="container.ID && containerStates[container.State]?.action" size="small" :loading="changingContainer === container.ID" :disabled="busy" @click="changeContainer(item,container)">
+                        {{ containerStates[container.State].action === 'start' ? '启动' : '停止' }}
+                      </el-button>
+                      <el-button size="small" :disabled="!container.ID" @click="openLogs(item,container)">查看日志</el-button>
                     </div>
-                  </template>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </ListState>
+    </div>
   </div>
   <el-dialog v-model="importOpen" title="导入项目" width="min(520px, calc(100vw - 32px))" append-to-body destroy-on-close :close-on-click-modal="false" :close-on-press-escape="!importing" :show-close="!importing">
     <form id="project-import" action="/api/v1/projects/import" method="post" class="project-import" @submit.prevent="importProject">
@@ -458,19 +468,19 @@ watch(() => route.query.new, (value) => {
     </template>
   </el-dialog>
   <el-drawer v-model="editor" :title="editorTitle" size="min(720px, 100vw)" :close-on-click-modal="false" append-to-body class="app-drawer">
-    <template #header><div><h2>{{ editorTitle }}</h2><p v-if="selected">保存后将重新部署项目。</p></div></template>
+    <template #header="{ titleId }"><div><h2 :id="titleId">{{ editorTitle }}</h2><p v-if="selected">保存后将重新部署项目。</p></div></template>
     <div v-loading="editorLoading" class="drawer-body">
       <el-alert v-if="editorError" :title="editorError" type="error" :closable="false" show-icon/>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top" scroll-to-error @submit.prevent="save">
         <el-form-item label="项目名称" prop="name">
           <el-input v-model="form.name" :aria-describedby="selected?.legacy_directory ? undefined : 'project-name-help'" placeholder="例如 ghost-blog"/>
-          <span v-if="!selected?.legacy_directory" id="project-name-help" class="muted">项目名称用作目录名，最多 100 字节。{{ selected ? '改名会移动项目目录。' : '' }}</span>
+          <span v-if="!selected?.legacy_directory" id="project-name-help" class="hint">项目名称用作目录名，最多 100 字节。{{ selected ? '改名会移动项目目录。' : '' }}</span>
         </el-form-item>
         <el-form-item label="Compose 配置" prop="compose" :required="!!selected">
-          <el-input v-model="form.compose" type="textarea" :rows="13" :aria-describedby="selected ? undefined : 'project-compose-help'" spellcheck="false" placeholder="粘贴 Compose YAML 配置"/>
-          <span v-if="!selected" id="project-compose-help" class="muted">要从已有目录恢复项目，请填写目录名并留空此处。系统会读取其中的 compose.yaml 和 .env。</span>
+          <el-input class="mono-input" v-model="form.compose" type="textarea" :rows="13" :aria-describedby="selected ? undefined : 'project-compose-help'" spellcheck="false" placeholder="粘贴 Compose YAML 配置"/>
+          <span v-if="!selected" id="project-compose-help" class="hint">要从已有目录恢复项目，请填写目录名并留空此处。系统会读取其中的 compose.yaml 和 .env。</span>
         </el-form-item>
-        <el-form-item label="环境变量 .env（可选）"><el-input v-model="form.environment" :disabled="restoreFromDirectory" type="textarea" :rows="4" spellcheck="false" placeholder="每行填写 KEY=VALUE"/></el-form-item>
+        <el-form-item label="环境变量 .env（可选）"><el-input class="mono-input" v-model="form.environment" :disabled="restoreFromDirectory" type="textarea" :rows="4" spellcheck="false" placeholder="每行填写 KEY=VALUE"/></el-form-item>
         <section class="block">
           <div class="block-h">
             <h3>服务端口</h3>
@@ -524,3 +534,37 @@ watch(() => route.query.new, (value) => {
   </el-dialog>
   <BindDomainDialog v-model:open="binding" :preset="preset" @done="bound"/>
 </template>
+
+<style scoped>
+.project { margin-top: 16px; }
+.project-main,.project-summary,.block-h { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
+.project-main { padding: 20px var(--pad) 16px; }
+h2 .pill { margin-left: 6px; }
+.project-summary { padding: 12px var(--pad); justify-content: flex-start; font-size: 13px; border-top: 1px solid var(--line); }
+.project-summary .link { min-height: 28px; }
+.project-summary .tag { overflow-wrap: anywhere; }
+.details { overflow: hidden; border-radius: 0 0 var(--radius) var(--radius); }
+th:first-child { width: 34%; }
+th:last-child { width: 192px; }
+.project-import { display: grid; gap: 14px; grid-template-columns: minmax(0,1fr); }
+.project-import input { background: var(--wash); padding: 22px 10px; border: 1px dashed var(--el-border-color-hover); border-radius: 9px; }
+.block { padding-top: 14px; border-top: 1px solid var(--line); }
+.block-h { margin-bottom: 14px; }
+.ports-empty { text-align: center; color: var(--muted); padding: 18px; background: var(--wash); border-radius: 9px; }
+.ports { margin-bottom: 12px; }
+.ports table { min-width: 460px; }
+.ports th:last-child { width: auto; }
+.block .inline .el-input { flex: 1; min-width: 120px; }
+.block .hint { margin-bottom: 14px; }
+.project-delete-directory, .project-delete-directory + p { margin-top: 12px; }
+.project-delete-directory { background: var(--el-color-danger-light-9); color: var(--red); padding: 14px; border-radius: 10px; }
+.drawer-body .el-alert { margin-bottom: 12px; }
+.tall { max-height: 72vh; }
+@media(max-width:580px) {
+  .project-main .row-act { gap: 4px; width: 100%; justify-content: flex-start; }
+  .project-main .row-act .el-button { padding-inline: 8px; }
+  .project-main .row-act .el-button .icon { display: none; }
+  .project-main .row-act .el-dropdown { margin-left: auto; }
+  .project-summary .link { min-height: 36px; }
+}
+</style>

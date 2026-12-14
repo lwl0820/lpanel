@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, useId } from 'vue'
-import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import {
+  ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem,
+  ElInput, ElOption, ElSelect, ElMessage, ElMessageBox, type FormInstance,
+  type FormRules,
+} from 'element-plus'
 import { acme, type ACMEAccount, type ACMEAccountList } from '../acme-api'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
@@ -131,31 +135,34 @@ const menu = (account: ACMEAccount): MenuItem[] => [
 </script>
 
 <template>
-  <PageHeader title="ACME 账户管理" description="添加证书提供商账户，申请 HTTPS 证书时可选择使用哪一个。">
-    <RouterLink to="/domains" class="link">返回域名与证书</RouterLink>
-    <el-button type="primary" :disabled="loading || !!loadError || deleting" @click="edit()"><AppIcon name="plus"/>添加账户</el-button>
-  </PageHeader>
-  <el-alert v-if="deleteError" :title="deleteError" type="error" show-icon @close="deleteError = ''"/>
-  <div class="panel">
-    <ListState :loading="loading" :error="loadError" :empty="!data?.accounts.length" icon="cert" title="还没有证书账户" description="添加第一个账户后，就可以申请 HTTPS 证书。" @retry="load">
-      <div class="tbl-wrap">
-        <table class="rtable" aria-label="证书账户">
-          <thead><tr><th scope="col">账户</th><th scope="col">证书提供商</th><th scope="col">联系邮箱</th><th scope="col"><span class="sr">操作</span></th></tr></thead>
-          <tbody>
-            <tr v-for="account in data?.accounts" :key="account.id">
-              <td class="first">
-                <span class="name">{{ account.name }}</span>
-                <span v-if="account.id === data?.default_account_id" class="sub"><span class="tag">默认账户</span></span>
-                <span v-if="account.needs_eab || !account.agree_tos" class="sub">待完成配置</span>
-              </td>
-              <td data-label="证书提供商">{{ account.provider_name }}</td>
-              <td data-label="联系邮箱">{{ account.email || '未填写' }}</td>
-              <td class="actions"><span class="row-act"><RowMenu :items="menu(account)" :label="account.name" :disabled="deleting"/></span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </ListState>
+  <div class="page">
+    <PageHeader title="ACME 账户管理">
+      <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
+      <el-button type="primary" :disabled="loading || !!loadError || deleting" @click="edit()"><AppIcon name="plus"/>添加账户</el-button>
+    </PageHeader>
+    <el-alert v-if="deleteError" :title="deleteError" type="error" show-icon @close="deleteError = ''"/>
+    <div :class="{ panel: !data?.accounts.length || loading || loadError }">
+      <ListState :loading="loading" :error="loadError" :empty="!data?.accounts.length" icon="cert" title="还没有证书账户" description="添加证书提供商的账户后，即可申请 HTTPS 证书。" @retry="load">
+        <div class="collection">
+          <article v-for="account in data?.accounts" :key="account.id" class="panel">
+            <header>
+              <div class="tile info"><AppIcon name="cert"/></div>
+              <div><h2>{{ account.name }}</h2><p class="sub">{{ account.provider_name }}</p></div>
+              <RowMenu :items="menu(account)" :label="account.name + ' 更多操作'" :disabled="deleting"/>
+            </header>
+            <div class="panel-b">
+              <p class="sub">联系邮箱</p>
+              {{ account.email || '未填写' }}
+            </div>
+            <footer>
+              <span v-if="account.needs_eab || !account.agree_tos" class="pill warn">待完成配置</span>
+              <span v-else class="pill ok">已配置</span>
+              <span v-if="account.id === data?.default_account_id" class="tag">默认账户</span>
+            </footer>
+          </article>
+        </div>
+      </ListState>
+    </div>
   </div>
   <el-dialog v-model="open" :title="editing ? '编辑证书账户' : '添加证书账户'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" append-to-body @closed="form.eab_kid = ''; form.eab_hmac_key = ''">
     <el-form :id="formId" ref="formRef" :model="form" :rules="rules" :disabled="saving" :validate-on-rule-change="false" label-position="top" class="dialog-form" scroll-to-error novalidate @submit.prevent="submit">
