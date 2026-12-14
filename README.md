@@ -61,6 +61,8 @@
 
 ## 开发运行
 
+[后端开发规范](docs/spec/backend/index.md) · [前端开发规范](docs/spec/frontend/index.md) · [需求与设计记录](docs/tasks/README.md)
+
 需要 Go 1.27 或更新版本、Node.js 24/26 与 npm。首次准备依赖和工作目录：
 
 ```bash
