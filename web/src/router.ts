@@ -9,7 +9,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/domains', component: () => import('./views/DomainsView.vue'), meta: { title: '域名与证书' } },
   { path: '/domains/acme-accounts', component: () => import('./views/AcmeAccountsView.vue'), meta: { title: 'ACME 账户管理' } },
   { path: '/server', redirect: '/server/files' },
-  { path: '/server/monitor', component: () => import('./views/ServerMonitorView.vue'), meta: { title: '服务器监控' } },
+  { path: '/server/monitor', redirect: '/' },
   { path: '/server/processes', component: () => import('./views/ServerProcessesView.vue'), meta: { title: '实时进程' } },
   { path: '/server/files', component: () => import('./views/ServerFilesView.vue'), meta: { title: '文件管理' } },
   { path: '/server/firewall', component: () => import('./views/ServerFirewallView.vue'), meta: { title: '防火墙' } },

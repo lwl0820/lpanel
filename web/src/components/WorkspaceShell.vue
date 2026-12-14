@@ -12,8 +12,7 @@ const route = useRoute()
 const router = useRouter()
 const groups: { name: string; links: { to: string; label: string; icon: IconName; keywords: string }[] }[] = [
   { name: '', links: [
-    { to: '/', label: '概览', icon: 'overview', keywords: '首页 待办' },
-    { to: '/server/monitor', label: '服务器监控', icon: 'monitor', keywords: '资源历史 磁盘 cpu 内存 负载' },
+    { to: '/', label: '概览', icon: 'overview', keywords: '首页 待办 服务器监控 资源历史 资源趋势 磁盘 cpu 内存 负载 monitor' },
     { to: '/server/processes', label: '实时进程', icon: 'process', keywords: 'pid' },
     { to: '/server/files', label: '文件管理', icon: 'folder', keywords: '目录 上传' },
   ] },

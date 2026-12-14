@@ -7,9 +7,9 @@ import AppIcon from './AppIcon.vue'
 import { errorText, formatTime, usagePercent } from '../format'
 import { serverMonitor, type MonitorRange, type MonitorSample } from '../server-monitor-api'
 
-const props = defineProps<{ overview?: boolean }>()
-const presets = props.overview ? [1,6,24] : [1,24,168,720]
-const initialHours = props.overview ? 1 : 24
+const expanded = ref(false)
+const presets = [1,6,24,168,720]
+const initialHours = 1
 const hours = ref<number | undefined>(initialHours)
 const custom = ref(false)
 const day = 86400
@@ -135,13 +135,17 @@ const disk = computed(() => ({
 </script>
 
 <template>
-  <section class="history panel">
+  <section class="history panel" :class="{ expanded }">
     <div class="history-head">
-      <router-link v-if="overview" to="/server/monitor"><h2>资源趋势 <AppIcon name="chevron"/></h2></router-link>
-      <h2 v-else>历史趋势</h2>
+      <div class="inline">
+        <h2>资源趋势</h2>
+        <button class="link" :aria-expanded="expanded" @click="expanded = !expanded">
+          <AppIcon name="monitor"/>{{ expanded ? '收起' : '全部指标' }}
+        </button>
+      </div>
       <div class="segments">
         <button v-for="n in presets" :key="n" :aria-pressed="hours === n && !custom" @click="selectRange(n)">{{ n <= 24 ? n + ' 小时' : n / 24 + ' 天' }}</button>
-        <button v-if="!overview" :aria-pressed="custom" @click="custom = true">自定义</button>
+        <button :aria-pressed="custom" @click="custom = true">自定义</button>
       </div>
     </div>
     <form v-if="custom" class="range" @input="editingRange = true" @submit.prevent="applyRange">
@@ -151,7 +155,7 @@ const disk = computed(() => ({
       <p v-if="rangeError" class="form-error" role="alert">{{ rangeError }}</p>
     </form>
     <ListState :loading="historyLoading" :error="historyError" :empty="!times.length" title="此时段暂无采样" description="服务器每分钟记录一次用量，也可以切换到其他时段。" @retry="loadHistory()">
-      <MonitorTrend v-if="overview" :range="range" :times="times" :series="[cpu,memory]"/>
+      <MonitorTrend v-if="!expanded" :range="range" :times="times" :series="[cpu,memory]"/>
       <div v-else class="graphs">
         <MonitorTrend :range="range" :times="times" :series="[cpu]"/>
         <MonitorTrend :range="range" :times="times" :series="[memory]"/>
@@ -175,11 +179,14 @@ const disk = computed(() => ({
 .history { padding: 20px var(--pad) 24px; }
 .history-head, .range { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .history-head { justify-content: space-between; }
-h2 .icon { color: var(--muted); }
-a:hover h2 { color: var(--accent); }
+.history-head .link { font-size: 13px; min-height: 34px; }
+.segments button { padding-inline: 8px; }
+@media (max-width: 540px) {
+  .segments { display: grid; grid-template-columns: repeat(3,1fr); width: 100%; }
+  .segments button { padding-inline: 0; }
+}
 .range { align-items: end; padding: 12px; border-radius: 12px; background: var(--wash); }
 .range label { font-size: 13px; min-width: 0; }
 .range input { display: block; margin-top: 5px; }
 .graphs { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,350px),1fr)); gap: 32px; }
-@media (min-width: 1160px) { .graphs { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 </style>

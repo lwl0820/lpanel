@@ -53,7 +53,7 @@ const sortedProcesses = computed(() => {
   <div class="page">
     <PageHeader title="实时进程">
       <span v-if="processes && !processError" :class="paused ? 'muted' : 'sample-time'">采样于 {{ formatSampleTime(processes.at) }}</span>
-      <router-link class="link" to="/server/monitor">服务器监控<AppIcon name="arrow"/></router-link>
+      <router-link class="link" to="/">概览<AppIcon name="arrow"/></router-link>
     </PageHeader>
     <section class="panel">
       <div class="panel-h">

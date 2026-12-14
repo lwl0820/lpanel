@@ -17,6 +17,7 @@ import RequestCertificateDialog, { type CertificateRequestResult } from '../comp
 import { useMonitorPoll } from '../useMonitorPoll'
 import { serverMonitor } from '../server-monitor-api'
 import MonitorHistory from '../components/MonitorHistory.vue'
+import MonitorDisks from '../components/MonitorDisks.vue'
 import HostInfo from '../components/HostInfo.vue'
 
 const { data: summary, error: summaryError } = useMonitorPoll(serverMonitor.summary, '暂时无法读取主机用量')
@@ -64,6 +65,7 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
   <div class="page home">
     <PageHeader title="概览">
       <span v-if="summary && !summaryError" class="sample-time">采样于 {{ formatSampleTime(summary.at) }}</span>
+      <router-link class="link" to="/server/processes">实时进程<AppIcon name="arrow"/></router-link>
       <el-button title="刷新托管资源和待办" aria-label="刷新托管资源和待办" :loading="loading" @click="reload"><AppIcon v-if="!loading" name="refresh"/></el-button>
       <el-dropdown trigger="click" placement="bottom-end" @command="$router.push($event)">
         <el-button type="primary"><AppIcon name="plus"/>新建<AppIcon name="down"/></el-button>
@@ -78,15 +80,15 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
     </PageHeader>
     <MonitorSummary :data="summary" :error="summaryError"/>
     <div class="home-pair">
-      <MonitorHistory overview/>
+      <MonitorHistory/>
       <HostInfo :data="summaryError ? undefined : summary">
         <router-link v-if="data" class="text-link" to="/settings?tab=upgrade">LPanel {{ data.upgrade.current }} <AppIcon name="chevron"/></router-link>
       </HostInfo>
     </div>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-    <ListState :loading="loading" :error="loadError" @retry="reload">
-      <div v-if="data" class="home-pair resources">
-        <div class="resource-column">
+    <div class="home-pair resources">
+      <ListState :loading="loading" :error="loadError" @retry="reload">
+        <div v-if="data" class="resource-column">
           <section class="panel services">
             <h2>托管资源</h2>
             <div>
@@ -121,7 +123,10 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
             </div>
           </section>
         </div>
-        <section class="panel access">
+      </ListState>
+      <div class="resource-column">
+        <MonitorDisks/>
+        <section v-if="data" class="panel access">
           <div class="panel-h">
             <h2>面板访问</h2>
             <router-link to="/settings" class="link">设置<AppIcon name="chevron"/></router-link>
@@ -133,13 +138,14 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
           </dl>
         </section>
       </div>
-    </ListState>
+    </div>
     <RequestCertificateDialog v-model:open="certificateDialog" :binding="certificateBinding" @done="certificateDone"/>
   </div>
 </template>
 
 <style scoped>
-.home-pair { display: grid; grid-template-columns: minmax(0,1.9fr) minmax(300px,1fr); gap: var(--gap); }
+.home-pair { display: grid; grid-template-columns: minmax(0,1.75fr) minmax(300px,1fr); gap: var(--gap); }
+.home-pair:has(.expanded) { grid-template-columns: minmax(0,1fr); }
 .resources { align-items: start; }
 .resource-column { display: grid; gap: var(--gap); min-width: 0; }
 .services { padding: 18px 0 22px; }
@@ -157,19 +163,14 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 .task > div { flex: 1; overflow-wrap: anywhere; }
 .all-clear { color: var(--muted); padding-block: 24px; }
 .all-clear .icon { color: var(--accent); }
-dt { color: var(--muted); font-size: 13px; margin-bottom: 5px; }
-dd + dt { margin-top: 18px; }
-@media (max-width: 1110px) {
+.access dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 14px; }
+dt { color: var(--muted); font-size: 13px; }
+
+@media (max-width: 1050px) {
   .home-pair { grid-template-columns: minmax(0,1fr); }
-  .home-pair :deep(.host-info) { flex-direction: row; }
-  .home-pair :deep(.host-id) { width: 43%; }
-  .home-pair :deep(.host-body) { padding: 14px 20px; gap: 8px; }
 }
 @media(max-width:650px) {
-  .sample-time { display: none; }
-  .home-pair :deep(.host-info) { flex-direction: column; }
-  .home-pair :deep(.host-id) { width: 100%; }
-  .home-pair :deep(.host-body) { padding: var(--pad); gap: 12px; }
+  .home .sample-time { display: none; }
   .services > div { grid-template-columns: 1fr; }
   .services a { grid-template-columns: 1fr auto; align-items: center; padding-block: 10px; }
   .services a + a { border-left: none; border-top: 1px solid var(--line); }
