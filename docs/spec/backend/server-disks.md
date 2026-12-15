@@ -2,6 +2,8 @@
 
 管理员通过 `GET /api/v1/server/disks` 读取 `disks`。每块磁盘返回设备路径、型号、序列号、容量、分区表类型、分区表锁定原因 `table_lock`、分区或整盘文件系统 `volumes`、可分区的连续空间 `free` 和本次状态的 `version`。容量与分区起点按字节返回，未分配空间按对齐后的整数 MiB 返回。前端按起点排列，按 `protection` 显示只读原因，按 `actions` 提供操作。
 
+缺少工具时，列表响应同时返回 `missing_tools`。缺少 `lsblk` 时磁盘列表为空，页面提供[安装工具](./system-tools.md)入口。分区工具和两种格式化工具分别判断，安装成功后重新获取磁盘列表和版本标识。
+
 写请求使用 `POST /api/v1/server/disks/{操作}`，都要带上本次读取的 `disk` 和 `version`。除新建外，还需传入目标的设备路径 `path`。
 
 | 操作 | 其他参数与行为 |

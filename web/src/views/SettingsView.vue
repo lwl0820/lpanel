@@ -4,6 +4,7 @@ import { ElTabPane, ElTabs } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import AccessPanel from '../components/AccessPanel.vue'
 import MCPPanel from '../components/MCPPanel.vue'
 import UpgradePanel from '../components/UpgradePanel.vue'
@@ -19,6 +20,7 @@ const tab = computed({
 <template>
   <div class="page">
     <PageHeader title="面板设置"/>
+    <ToolInstallNotice v-if="tab === 'access'" feature="sites"/>
     <el-tabs v-model="tab" class="settings" aria-label="面板设置分类">
       <el-tab-pane name="access" lazy>
         <template #label><AppIcon name="lock"/>访问设置</template>

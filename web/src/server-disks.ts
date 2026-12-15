@@ -2,6 +2,10 @@ import type { DiskExtent, DiskVolume, ServerDisk } from './server-disks-api'
 
 export const MiB = 1024 ** 2
 
+export function diskFilesystems(size: number, missing: string[]) {
+  return (['ext4', 'xfs'] as const).filter(fs => !missing.includes(`mkfs.${fs}`) && (fs !== 'xfs' || size >= 300 * MiB))
+}
+
 type DiskRow = {
   start: number
   size: number

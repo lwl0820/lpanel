@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { ElButton, ElDialog, ElMessage, type ButtonInstance } from 'element-plus'
+import { APIError } from '../api'
 import { images, type LocalImage } from '../images-api'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 
 const items = ref<LocalImage[]>([])
 const query = ref('')
@@ -16,6 +18,7 @@ const visible = computed(() => {
 })
 const loading = ref(true)
 const loadError = ref('')
+const dockerMissing = ref(false)
 const pending = ref<LocalImage | 'prune' | null>(null)
 const confirmOpen = ref(false)
 const cancelButton = ref<ButtonInstance>()
@@ -26,7 +29,9 @@ async function load() {
   loadError.value = ''
   try {
     items.value = await images.list()
+    dockerMissing.value = false
   } catch (e) {
+    dockerMissing.value = e instanceof APIError && e.code === 'docker_missing'
     loadError.value = errorText(e, '读取镜像失败')
   } finally {
     loading.value = false
@@ -64,7 +69,8 @@ async function confirm() {
         <AppIcon name="trash"/>清理闲置镜像
       </el-button>
     </PageHeader>
-    <section class="panel">
+    <ToolInstallNotice v-if="dockerMissing" feature="images" :missing="['docker']" :disabled="loading" @installed="load"/>
+    <section v-else class="panel">
       <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="images" title="暂无本地镜像" description="部署编排项目后，可以在这里查看下载的 Docker 镜像。" @retry="load">
         <div class="panel-h">
           <h2>本地镜像 <span class="tag">{{ visible.length }}</span></h2>

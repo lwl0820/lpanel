@@ -13,6 +13,7 @@ import { errorText, formatTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import OperationBanner from '../components/OperationBanner.vue'
@@ -379,6 +380,7 @@ watch(() => route.query.new, (value) => {
       <el-button :disabled="busy || importing" @click="importError = ''; importOpen = true"><AppIcon name="upload"/>导入</el-button>
       <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建项目</el-button>
     </PageHeader>
+    <ToolInstallNotice feature="projects" @installed="load"/>
     <iframe name="project-export" title="项目导出" sandbox="allow-same-origin allow-downloads" hidden @load="showExportError"/>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
     <div :class="{ panel: !items.length || loadError || loading }">

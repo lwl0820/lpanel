@@ -6,13 +6,15 @@ import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 
 const status = shallowRef<FirewallStatus>()
 const loading = ref(true)
 const loadError = ref('')
 const actionError = ref('')
 const pending = ref<'toggle' | 'add' | 'remove'>()
-const busy = computed(() => loading.value || !!pending.value)
+const installing = ref(false)
+const busy = computed(() => loading.value || !!pending.value || installing.value)
 const draft = reactive<Omit<FirewallRuleInput, 'port'> & { port: string }>({ port: '', protocol: 'tcp', action: 'allow' })
 const actions: Record<string, string> = { allow: '允许', deny: '拒绝', reject: '拒绝并通知来源' }
 
@@ -96,7 +98,8 @@ async function removeRule(rule: FirewallRule) {
             {{ status.enabled ? '停用防火墙' : '启用防火墙' }}
           </el-button>
         </div>
-        <p v-if="status.message || !status.available" class="banner warn" role="status">{{ status.message || '暂时无法管理本机防火墙' }}</p>
+        <ToolInstallNotice v-if="!status.available" v-model:installing="installing" feature="firewall" :missing="['ufw']" :disabled="busy" @installed="load"/>
+        <p v-else-if="status.message" class="banner warn" role="status">{{ status.message }}</p>
       </section>
       <section v-if="status.available || status.rules.length" class="panel">
         <div class="panel-h">

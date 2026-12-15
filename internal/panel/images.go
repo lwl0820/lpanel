@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json/v2"
+	"errors"
 	"net/http"
+	"os/exec"
 	"strings"
 )
 
@@ -22,6 +24,10 @@ func (a *App) registerImages() {
 
 func (a *App) listImages(w http.ResponseWriter, r *http.Request) {
 	out, err := a.Command(r.Context(), "docker", "image", "ls", "--all", "--no-trunc", "--format", "json")
+	if errors.Is(err, exec.ErrNotFound) {
+		WriteError(w, 503, "docker_missing", "未安装 Docker")
+		return
+	}
 	if err != nil {
 		WriteError(w, 502, "docker_error", "读取镜像列表失败："+cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 		return

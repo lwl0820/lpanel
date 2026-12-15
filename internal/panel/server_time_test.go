@@ -67,7 +67,7 @@ func TestServerTimeSettings(t *testing.T) {
 		_, offset := status.ServerTime.Zone()
 		if status.Timezone != "Asia/Kathmandu" || offset != 5*3600+45*60 ||
 			status.AutoSync == nil || *status.AutoSync != tc.auto || status.Synchronized == nil ||
-			*status.Synchronized || !status.CanSetAuto || status.CanSyncNow {
+			*status.Synchronized || !status.CanSetAuto || status.CanSyncNow || !slices.Equal(status.MissingTools, []string{"systemd-timesyncd"}) {
 			t.Fatalf("返回的状态不正确：%s", w.Body.String())
 		}
 	}

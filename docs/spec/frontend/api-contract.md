@@ -5,6 +5,8 @@
 
 ## 2. 签名
 
+[按需安装工具](../backend/system-tools.md)使用 `system-tools-api.ts` 和 `ToolInstallNotice.vue`。已有缺失信息的页面传入命令列表，其他页面按功能读取。安装成功后只刷新页面数据，失败时提供说明、任务日志和重试入口。
+
 程序列表返回 `programs` 与 `dependency_error`。详情按当前程序 ID 请求 `/runtime`，CPU、内存与连接数不可读时为 `null`。日志页订阅该程序的 `/logs/stream`，用 `snapshot` 替换历史内容，用 `append` 追加输出，切换程序或离开日志页时关闭订阅。「打开目录」将详情中的 `directory` 作为 `/server/files` 的 `path` 查询参数。
 
 `request<T>(path, options?)` 默认调用 `/api/v1`。`auth.me`、`auth.login` 与 `auth.logout` 对应后端账号接口。启用入口时，`auth.login` 用登录页提供的同源路径提交。登录页通过 `GET /api/v1/auth/captcha` 读取当前 IP 的验证要求，定制入口使用入口地址加 `?captcha=1`。接口返回 `required`，需验证时另带 PNG 数据 URL 字段 `image`。换图带 `refresh=1`，登录时将用户输入放入 `captcha`。`APIError` 保存 `status`、`code` 和 `message`，页面显示中文 `message`。

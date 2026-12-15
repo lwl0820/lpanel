@@ -32,9 +32,10 @@ type swapEntry struct {
 }
 
 type swapState struct {
-	TotalBytes int64       `json:"total_bytes"`
-	UsedBytes  int64       `json:"used_bytes"`
-	Entries    []swapEntry `json:"entries"`
+	MissingTools []string    `json:"missing_tools,omitempty"`
+	TotalBytes   int64       `json:"total_bytes"`
+	UsedBytes    int64       `json:"used_bytes"`
+	Entries      []swapEntry `json:"entries"`
 
 	fstab string
 }

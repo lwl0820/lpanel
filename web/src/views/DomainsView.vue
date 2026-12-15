@@ -14,6 +14,7 @@ import { errorText, formatDate } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import CertPill from '../components/CertPill.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
@@ -136,6 +137,7 @@ async function done(result: BindResult) {
       <el-button @click="$router.push('/domains/acme-accounts')"><AppIcon name="cert"/>ACME 账户</el-button>
       <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button>
     </PageHeader>
+    <ToolInstallNotice feature="sites" @installed="load"/>
     <div v-if="accessURL" class="banner info" role="status">
       <AppIcon name="link"/><span class="txt">面板地址已变更，证书生效后请使用 <a :href="accessURL" class="mono">{{ accessURL }}</a></span>
       <button type="button" class="icon-btn" aria-label="关闭" @click="accessURL = ''"><AppIcon name="x"/></button>

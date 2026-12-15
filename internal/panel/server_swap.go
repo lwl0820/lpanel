@@ -73,6 +73,7 @@ func (a *App) getServerSwap(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 500, "swap_read_error", "无法读取交换空间")
 		return
 	}
+	state.MissingTools, _ = a.missingSystemTools(r.Context(), "swap")
 	WriteJSON(w, http.StatusOK, state)
 }
 

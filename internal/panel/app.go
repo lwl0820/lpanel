@@ -26,6 +26,7 @@ type App struct {
 	projectsMu   sync.Mutex
 	projectLocks map[string]*projectLock
 	programsMu   sync.Mutex
+	installMu    sync.Mutex
 	configMu     sync.RWMutex
 	firewallMu   sync.Mutex
 	storageMu    sync.Mutex
@@ -128,8 +129,8 @@ func Open(root, version string) (*App, error) {
 		if name == "ufw" || name == "resolvectl" {
 			cmd.Env = append(cmd.Env, "LC_ALL=C", "LANGUAGE=C")
 		}
-		if name == "parted" {
-			// 固定机器输出中的 free 字段，同时保留中文 GPT 分区名。
+		if name == "parted" || name == "apt-get" || name == "apt-cache" {
+			// 固定分区和软件包工具的输出语言，同时保留中文 GPT 分区名。
 			cmd.Env = append(cmd.Env, "LC_ALL=C.UTF-8", "LANGUAGE=C")
 		}
 		out, err := cmd.CombinedOutput()
@@ -158,6 +159,7 @@ func Open(root, version string) (*App, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	a.registerSystemTools()
 	a.registerServerFiles()
 	a.registerServerFirewall()
 	a.registerServerDisks()

@@ -9,6 +9,7 @@ import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 
 type Edit = { action: 'create' } | { action: 'resize' | 'remove'; entry: SwapEntry }
 
@@ -18,7 +19,11 @@ const loadError = ref('')
 const actionError = ref('')
 const submitting = ref(false)
 const { operation, label, busy, track } = useOperation(serverSwap.operation)
-const locked = computed(() => loading.value || submitting.value || busy.value)
+const installing = ref(false)
+const locked = computed(() => loading.value || submitting.value || busy.value || installing.value)
+const missing = computed(() => status.value?.missing_tools ?? [])
+const cannotToggle = computed(() => missing.value.includes('swapon') || missing.value.includes('swapoff'))
+const cannotCreate = computed(() => cannotToggle.value || missing.value.includes('dd') || missing.value.includes('mkswap'))
 const dialog = useTemplateRef('dialog')
 const edit = shallowRef<Edit>({ action: 'create' })
 const sizeMiB = ref<number | ''>('')
@@ -103,8 +108,9 @@ function toggle(entry: SwapEntry) {
   <div class="page">
     <PageHeader title="交换空间">
       <el-button title="刷新" aria-label="刷新交换空间" :disabled="locked" @click="load"><AppIcon name="refresh"/></el-button>
-      <el-button type="primary" :disabled="locked || !status" @click="openEditor({ action: 'create' })"><AppIcon name="plus"/>新建交换文件</el-button>
+      <el-button type="primary" :disabled="locked || !status || cannotCreate" @click="openEditor({ action: 'create' })"><AppIcon name="plus"/>新建交换文件</el-button>
     </PageHeader>
+    <ToolInstallNotice v-model:installing="installing" feature="swap" :missing="missing" :disabled="locked" @installed="load"/>
     <OperationBanner :operation="operation" :label="label" @close="operation = null"/>
     <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
     <section v-if="status" class="panel panel-b">
@@ -136,9 +142,9 @@ function toggle(entry: SwapEntry) {
                 <td data-label="状态"><div><span class="pill" :class="entry.active ? 'ok' : 'idle'">{{ entry.active ? '已启用' : '未启用' }}</span></div></td>
                 <td>
                   <div v-if="entry.type === 'file'" class="row-act">
-                    <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`调整容量：${entry.path}`" @click="openEditor({ action: 'resize', entry })">调整容量</el-button>
-                    <el-button v-if="entry.managed" size="small" :disabled="locked" :aria-label="`${entry.active ? '停用' : '启用'}：${entry.path}`" @click="toggle(entry)">{{ entry.active ? '停用' : '启用' }}</el-button>
-                    <el-button type="danger" text size="small" :disabled="locked" :aria-label="`删除：${entry.path}`" @click="openEditor({ action: 'remove', entry })">删除</el-button>
+                    <el-button v-if="entry.managed" size="small" :disabled="locked || cannotCreate" :aria-label="`调整容量：${entry.path}`" @click="openEditor({ action: 'resize', entry })">调整容量</el-button>
+                    <el-button v-if="entry.managed" size="small" :disabled="locked || cannotToggle" :aria-label="`${entry.active ? '停用' : '启用'}：${entry.path}`" @click="toggle(entry)">{{ entry.active ? '停用' : '启用' }}</el-button>
+                    <el-button type="danger" text size="small" :disabled="locked || (entry.active && cannotToggle)" :aria-label="`删除：${entry.path}`" @click="openEditor({ action: 'remove', entry })">删除</el-button>
                   </div>
                   <span v-else class="muted">仅可查看</span>
                 </td>

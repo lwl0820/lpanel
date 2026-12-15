@@ -10,6 +10,7 @@ import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
 const data = ref<ACMEAccountList | null>(null)
@@ -140,6 +141,7 @@ const menu = (account: ACMEAccount): MenuItem[] => [
       <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
       <el-button type="primary" :disabled="loading || !!loadError || deleting" @click="edit()"><AppIcon name="plus"/>添加账户</el-button>
     </PageHeader>
+    <ToolInstallNotice feature="certificates" @installed="load"/>
     <el-alert v-if="deleteError" :title="deleteError" type="error" show-icon @close="deleteError = ''"/>
     <div :class="{ panel: !data?.accounts.length || loading || loadError }">
       <ListState :loading="loading" :error="loadError" :empty="!data?.accounts.length" icon="cert" title="还没有证书账户" description="添加证书提供商的账户后，即可申请 HTTPS 证书。" @retry="load">

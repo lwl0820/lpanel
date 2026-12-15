@@ -14,6 +14,7 @@ import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
 const { path } = useRoute().query
@@ -524,6 +525,7 @@ function menu(entry: ServerFileEntry): MenuItem[] {
       <el-button aria-label="新建文件夹" :disabled="busy || !directory" @click="directory && openAction('mkdir', directory.path)"><AppIcon name="plus"/><span>新建<span class="wide-label">文件夹</span></span></el-button>
       <el-button type="primary" aria-label="上传文件" :disabled="loading || saving || !directory" @click="fileInput?.click()"><AppIcon name="upload"/><span>上传<span class="wide-label">文件</span></span></el-button>
     </PageHeader>
+    <ToolInstallNotice feature="files" @installed="loadDirectory()"/>
 
     <div ref="filePanel" class="panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
       <div class="location">

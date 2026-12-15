@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -69,5 +70,12 @@ func TestImageRoutes(t *testing.T) {
 	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "仍被容器使用或存在多个标签") ||
 		!strings.Contains(w.Body.String(), "image is being used by stopped container") {
 		t.Fatalf("镜像删除失败原因未返回：%d %s", w.Code, w.Body.String())
+	}
+	if w := call(a, "GET", path, "", cookie); w.Code != 502 || strings.Contains(w.Body.String(), "docker_missing") {
+		t.Fatalf("Docker 执行失败时不应提示安装：%s", w.Body.String())
+	}
+	a.Command = func(context.Context, string, ...string) ([]byte, error) { return nil, exec.ErrNotFound }
+	if w := call(a, "GET", path, "", cookie); w.Code != 503 || !strings.Contains(w.Body.String(), "docker_missing") {
+		t.Fatalf("Docker 命令缺失时应提供安装入口：%s", w.Body.String())
 	}
 }

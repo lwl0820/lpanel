@@ -1,6 +1,7 @@
 import { request } from './api'
 
 export interface ServerDNSStatus {
+  missing_tools?: string[]
   servers: string[]
   can_edit: boolean
   can_restore: boolean

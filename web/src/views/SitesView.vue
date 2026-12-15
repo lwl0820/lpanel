@@ -12,6 +12,7 @@ import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import OperationBanner from '../components/OperationBanner.vue'
@@ -164,6 +165,7 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
       <el-button title="刷新" aria-label="刷新网站" :disabled="busy || loading" @click="reload"><AppIcon name="refresh"/></el-button>
       <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button>
     </PageHeader>
+    <ToolInstallNotice feature="sites" @installed="load()"/>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
     <div :class="{ panel: loading || loadError || !items.length }">
       <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="sites" title="还没有静态网站" description="指定服务器上的网页目录，或新建网站后再上传文件。" @retry="reload">

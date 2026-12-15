@@ -226,7 +226,7 @@ func TestProgramSupervisorInstall(t *testing.T) {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			}
-		case "apt-get install -y --no-install-recommends supervisor":
+		case "apt-get install -y --no-install-recommends --no-remove --reinstall supervisor":
 		case "systemctl enable --now supervisor.service":
 			ready = true
 		default:
@@ -242,7 +242,7 @@ func TestProgramSupervisorInstall(t *testing.T) {
 		t.Fatalf("重复请求创建了两次安装：%s 和 %s", first.ID, second.ID)
 	}
 	pid := "supervisorctl -c /etc/supervisor/supervisord.conf pid"
-	want := []string{pid, "apt-get update", "apt-get install -y --no-install-recommends supervisor", "systemctl enable --now supervisor.service", pid}
+	want := []string{pid, "apt-get update", "apt-get install -y --no-install-recommends --no-remove --reinstall supervisor", "systemctl enable --now supervisor.service", pid}
 	if !slices.Equal(commands, want) {
 		t.Fatalf("安装过程错误：%v", commands)
 	}

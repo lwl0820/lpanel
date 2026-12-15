@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { DiskVolume, ServerDisk } from './server-disks-api'
-import { diskRows, MiB, partitionSize } from './server-disks'
+import { diskFilesystems, diskRows, MiB, partitionSize } from './server-disks'
 
 test('按实际位置穿插未分配空间，保留每段独立的起始位置', () => {
   const volume: DiskVolume = {
@@ -17,6 +17,13 @@ test('按实际位置穿插未分配空间，保留每段独立的起始位置',
     ['未分配', 1, 127], ['/dev/sdb3', 128, 128], ['未分配', 256, 256], ['/dev/sdb1', 512, 128],
   ])
   expect(rows[2].area).toBe(disk.free[1])
+})
+
+test('格式化只开放已安装且容量足够的文件系统', () => {
+  expect(diskFilesystems(512 * MiB, ['mkfs.xfs'])).toEqual(['ext4'])
+  expect(diskFilesystems(300 * MiB, ['mkfs.ext4'])).toEqual(['xfs'])
+  expect(diskFilesystems(300 * MiB - 1, ['mkfs.ext4'])).toEqual([])
+  expect(diskFilesystems(512 * MiB, ['mkfs.ext4', 'mkfs.xfs'])).toEqual([])
 })
 
 test('自定义容量不悄悄取整或截断', () => {

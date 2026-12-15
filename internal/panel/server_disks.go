@@ -31,7 +31,13 @@ func (a *App) registerServerDisks() {
 	a.Mux.Handle("GET "+route, a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.storageMu.Lock()
 		defer a.storageMu.Unlock()
+		missing, _ := a.missingSystemTools(r.Context(), "disks")
+		if slices.Contains(missing, "lsblk") {
+			WriteJSON(w, 200, diskState{Disks: []serverDisk{}, MissingTools: missing})
+			return
+		}
 		state, err := a.readServerDisks(r.Context(), "")
+		state.MissingTools = missing
 		if err != nil {
 			WriteError(w, 500, "disk_read_error", err.Error())
 			return
@@ -149,8 +155,7 @@ func (a *App) changeServerDisk(ctx context.Context, action string, input diskReq
 	if command != "" {
 		output, err = a.Command(ctx, command, args...)
 		if errors.Is(err, exec.ErrNotFound) {
-			pkg := map[string]string{"parted": "parted", "mkfs.ext4": "e2fsprogs", "mkfs.xfs": "xfsprogs", "mount": "mount", "umount": "mount"}
-			return "", fmt.Errorf("请安装 %s 后重试", pkg[command])
+			return "", fmt.Errorf("缺少 %s，请安装工具后重试", command)
 		}
 		if err != nil {
 			if action == "unmount" {

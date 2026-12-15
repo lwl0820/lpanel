@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { ElButton } from 'element-plus'
 import { type DiskEdit, type DiskInput, type DiskVolume, type ServerDisk, serverDisks } from '../server-disks-api'
-import { diskRows, MiB } from '../server-disks'
+import { diskFilesystems, diskRows, MiB } from '../server-disks'
 import { errorText, formatBytes } from '../format'
 import { useOperation } from '../useOperation'
 import AppIcon from '../components/AppIcon.vue'
@@ -10,9 +10,12 @@ import DiskActionDialog from '../components/DiskActionDialog.vue'
 import ListState from '../components/ListState.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
 const disks = shallowRef<ServerDisk[]>([])
+const missing = ref<string[]>([])
+const installing = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 const submitting = ref(false)
@@ -20,7 +23,7 @@ const submitError = ref('')
 const dialogOpen = ref(false)
 const edit = shallowRef<DiskEdit>()
 const { operation, label, busy, track } = useOperation(serverDisks.operation)
-const locked = computed(() => loading.value || submitting.value || busy.value)
+const locked = computed(() => loading.value || submitting.value || busy.value || installing.value)
 const collapsed = ref(new Set<string>())
 const cards = computed(() => disks.value.map(disk => ({
   disk,
@@ -40,9 +43,12 @@ async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    disks.value = (await serverDisks.list()).disks
+    const state = await serverDisks.list()
+    disks.value = state.disks
+    missing.value = state.missing_tools ?? []
   } catch (e) {
     disks.value = []
+    missing.value = []
     loadError.value = errorText(e, '无法读取磁盘列表')
   } finally {
     loading.value = false
@@ -58,10 +64,10 @@ function open(selection: DiskEdit) {
 function moreActions(disk: ServerDisk, volume: DiskVolume) {
   const items: MenuItem[] = []
   if (volume.actions.includes('format') && volume.filesystem) {
-    items.push({ label: '格式化', icon: 'disk', danger: true, onSelect: () => open({ action: 'format', disk, volume }) })
+    items.push({ label: '格式化', icon: 'disk', danger: true, disabled: !diskFilesystems(volume.size_bytes, missing.value).length, onSelect: () => open({ action: 'format', disk, volume }) })
   }
   if (volume.actions.includes('delete')) {
-    items.push({ label: '删除分区', icon: 'trash', danger: true, onSelect: () => open({ action: 'delete', disk, volume }) })
+    items.push({ label: '删除分区', icon: 'trash', danger: true, disabled: missing.value.includes('parted'), onSelect: () => open({ action: 'delete', disk, volume }) })
   }
   if (volume.actions.includes('unmount') && !volume.mounts.length) {
     items.push({ label: '取消自动挂载', icon: 'x', onSelect: () => open({ action: 'unmount', disk, volume }) })
@@ -109,8 +115,9 @@ async function submit(input: DiskInput) {
     <PageHeader title="磁盘管理" :description="summary">
       <el-button :loading="loading" :disabled="locked" title="刷新" aria-label="刷新磁盘" @click="load"><AppIcon v-if="!loading" name="refresh"/><span class="refresh-text">刷新</span></el-button>
     </PageHeader>
+    <ToolInstallNotice v-model:installing="installing" feature="disks" :missing="missing" :disabled="locked" @installed="load"/>
     <OperationBanner :operation="operation" :label="label" @close="operation = null"/>
-    <div v-if="!disks.length" class="panel">
+    <div v-if="!disks.length && !missing.includes('lsblk')" class="panel">
       <ListState :loading="loading" :error="loadError" empty icon="disk" title="未发现磁盘" description="连接磁盘后，点击刷新重新读取。" @retry="load"/>
     </div>
     <section v-for="{ disk, rows } in cards" :key="disk.path" class="panel drive" :aria-label="disk.path" :aria-busy="locked">
@@ -170,9 +177,9 @@ async function submit(input: DiskInput) {
                   <td>
                     <div v-if="row.volume.protection" class="protection"><AppIcon name="lock"/>{{ row.volume.protection }}</div>
                     <div v-else class="row-act">
-                      <el-button v-if="row.volume.mounts.length && row.volume.actions.includes('unmount')" size="small" :disabled="locked" @click="open({ action: 'unmount', disk, volume: row.volume })">卸载</el-button>
-                      <el-button v-else-if="row.volume.actions.includes('mount')" size="small" :disabled="locked" @click="open({ action: 'mount', disk, volume: row.volume })">挂载</el-button>
-                      <el-button v-else-if="row.volume.actions.includes('format')" size="small" :disabled="locked" @click="open({ action: 'format', disk, volume: row.volume })">格式化</el-button>
+                      <el-button v-if="row.volume.mounts.length && row.volume.actions.includes('unmount')" size="small" :disabled="locked || missing.includes('umount')" @click="open({ action: 'unmount', disk, volume: row.volume })">卸载</el-button>
+                      <el-button v-else-if="row.volume.actions.includes('mount')" size="small" :disabled="locked || missing.includes('mount')" @click="open({ action: 'mount', disk, volume: row.volume })">挂载</el-button>
+                      <el-button v-else-if="row.volume.actions.includes('format')" size="small" :disabled="locked || !diskFilesystems(row.volume.size_bytes, missing).length" @click="open({ action: 'format', disk, volume: row.volume })">格式化</el-button>
                       <RowMenu v-if="row.menu.length" :items="row.menu" :label="row.name + ' 的更多操作'" :disabled="locked"/>
                       <span v-if="!row.volume.actions.length" class="muted">仅可查看</span>
                     </div>
@@ -182,7 +189,7 @@ async function submit(input: DiskInput) {
                   <td colspan="2" class="free-hint">{{ disk.table ? '可用于新建分区' : '首次分区将创建 GPT 分区表' }}</td>
                   <td>
                     <div class="row-act">
-                      <el-button size="small" type="primary" :disabled="locked" @click="open({ action: 'create', disk, area: row.area })"><AppIcon name="plus"/>新建分区</el-button>
+                      <el-button size="small" type="primary" :disabled="locked || missing.includes('parted')" @click="open({ action: 'create', disk, area: row.area })"><AppIcon name="plus"/>新建分区</el-button>
                     </div>
                   </td>
                 </template>
@@ -193,7 +200,7 @@ async function submit(input: DiskInput) {
       </template>
       <p v-else-if="!rows.length" class="no-rows muted">没有可管理的分区或未分配空间</p>
     </section>
-    <DiskActionDialog v-if="edit" v-model:open="dialogOpen" :edit="edit" :submitting="submitting" :error="submitError" @submit="submit" @closed="edit = undefined"/>
+    <DiskActionDialog v-if="edit" :missing="missing" v-model:open="dialogOpen" :edit="edit" :submitting="submitting" :error="submitError" @submit="submit" @closed="edit = undefined"/>
   </div>
 </template>
 

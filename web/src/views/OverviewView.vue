@@ -10,6 +10,7 @@ import { useOperation } from '../useOperation'
 import { errorText, formatDate, formatSampleTime, formatTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import MonitorSummary from '../components/MonitorSummary.vue'
 import OperationBanner from '../components/OperationBanner.vue'
@@ -78,6 +79,7 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
         </template>
       </el-dropdown>
     </PageHeader>
+    <ToolInstallNotice v-if="summary && !summary.cpu_model" feature="overview"/>
     <MonitorSummary :data="summary" :error="summaryError"/>
     <div class="home-pair">
       <MonitorHistory/>

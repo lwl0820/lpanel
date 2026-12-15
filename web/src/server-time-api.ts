@@ -1,6 +1,7 @@
 import { request, type Operation } from './api'
 
 export interface ServerTimeStatus {
+  missing_tools?: string[]
   server_time: string
   timezone: string
   auto_sync: boolean | null

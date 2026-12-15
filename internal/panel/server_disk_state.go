@@ -19,8 +19,9 @@ import (
 const diskMiB int64 = 1 << 20
 
 type diskState struct {
-	Disks []serverDisk `json:"disks"`
-	fstab string
+	MissingTools []string     `json:"missing_tools,omitempty"`
+	Disks        []serverDisk `json:"disks"`
+	fstab        string
 }
 
 type serverDisk struct {
@@ -398,7 +399,7 @@ func (a *App) readDiskFree(ctx context.Context, d *serverDisk) error {
 	}
 	out, err := a.Command(ctx, "parted", "--machine", "--script", d.Path, "unit", "B", "print", "free")
 	if errors.Is(err, exec.ErrNotFound) {
-		return errors.New("请安装 parted 后管理分区表")
+		return errors.New("缺少 parted，暂时无法分区")
 	}
 	if err != nil {
 		return errors.New("无法读取未分配空间")

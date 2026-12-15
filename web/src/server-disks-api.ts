@@ -48,7 +48,7 @@ export type DiskInput = DiskExtent | {
 }
 
 export const serverDisks = {
-  list: () => request<{ disks: ServerDisk[] }>('/server/disks'),
+  list: () => request<{ disks: ServerDisk[]; missing_tools?: string[] }>('/server/disks'),
   change: (disk: ServerDisk, action: DiskAction, input: DiskInput) => request<Operation>(`/server/disks/${action}`, {
     method: 'POST', body: JSON.stringify({ disk: disk.path, version: disk.version, ...input }),
   }),

@@ -14,7 +14,10 @@ import (
 
 const timeSyncUnit = "systemd-timesyncd.service"
 
+var errTimeSyncMissing = errors.New("服务器未安装 systemd-timesyncd 校时服务")
+
 type serverTimeStatus struct {
+	MissingTools []string  `json:"missing_tools,omitempty"`
 	ServerTime   time.Time `json:"server_time"`
 	Timezone     string    `json:"timezone"`
 	AutoSync     *bool     `json:"auto_sync"`
@@ -89,11 +92,16 @@ func (a *App) readServerTime(ctx context.Context) (serverTimeStatus, error) {
 	status.ServerTime = time.Now().In(location)
 	if status.AutoSync != nil {
 		_, enabled, reason := a.timeSyncService(ctx, *status.AutoSync)
+		if errors.Is(reason, errTimeSyncMissing) {
+			status.MissingTools = []string{"systemd-timesyncd"}
+		}
 		if enabled != nil {
 			status.AutoSync = enabled
 		}
-		status.CanSyncNow = reason == ""
-		status.Message = reason
+		status.CanSyncNow = reason == nil
+		if reason != nil {
+			status.Message = reason.Error()
+		}
 	} else {
 		status.Message = "无法读取自动校时与同步状态"
 	}
@@ -174,28 +182,39 @@ func (a *App) setServerTimeAuto(w http.ResponseWriter, r *http.Request) {
 	a.getServerTime(w, r)
 }
 
-func (a *App) timeSyncService(ctx context.Context, auto bool) (active bool, enabled *bool, reason string) {
+func (a *App) readTimeSyncUnit(ctx context.Context) (map[string]string, error) {
 	out, err := a.Command(ctx, "systemctl", "show",
 		"-p", "LoadState", "-p", "ActiveState", "-p", "UnitFileState", "-p", "Conflicts",
 		"-p", "RuntimeDirectory", "-p", "RuntimeDirectoryPreserve", timeSyncUnit)
 	unit := timeProperties(out)
+	if unit["LoadState"] == "not-found" {
+		return nil, errTimeSyncMissing
+	}
 	if err != nil || unit["LoadState"] != "loaded" {
-		return false, nil, "服务器缺少可用的 systemd-timesyncd 校时服务"
+		return nil, errors.New("无法读取 systemd-timesyncd 校时服务，请检查服务状态")
+	}
+	return unit, nil
+}
+
+func (a *App) timeSyncService(ctx context.Context, auto bool) (active bool, enabled *bool, reason error) {
+	unit, err := a.readTimeSyncUnit(ctx)
+	if err != nil {
+		return false, nil, err
 	}
 	state := unit["ActiveState"]
 	active = state == "active"
 	if auto && (state == "inactive" || state == "failed") {
-		return false, nil, "服务器正在使用其他校时服务，此处无法立即同步"
+		return false, nil, errors.New("服务器正在使用其他校时服务，此处无法立即同步")
 	}
 
 	conflicts := append(strings.Fields(unit["Conflicts"]), "chrony.service", "chronyd.service", "ntp.service", "ntpd.service", "ntpsec.service", "openntpd.service")
 	args := append([]string{"list-units", "--state=active,activating,reloading,deactivating", "--no-legend", "--plain", "--"}, conflicts...)
-	out, err = a.Command(ctx, "systemctl", args...)
+	out, err := a.Command(ctx, "systemctl", args...)
 	if err != nil {
-		return false, nil, "无法确认服务器是否有其他正在运行的校时服务"
+		return false, nil, errors.New("无法确认服务器是否有其他正在运行的校时服务")
 	}
 	if strings.TrimSpace(string(out)) != "" {
-		return false, nil, "服务器有其他正在运行的服务与立即校时冲突"
+		return false, nil, errors.New("服务器有其他正在运行的服务与立即校时冲突")
 	}
 	// timedatectl 的 NTP 属性反映服务是否运行，持久设置由 systemd 提供。
 	switch unit["UnitFileState"] {
@@ -205,14 +224,14 @@ func (a *App) timeSyncService(ctx context.Context, auto bool) (active bool, enab
 		enabled = new(false)
 	}
 	if !active && state != "inactive" && state != "failed" {
-		return false, enabled, "校时服务正在切换状态，请稍后再试"
+		return false, enabled, errors.New("校时服务正在切换状态，请稍后再试")
 	}
 
 	// 重启时由 systemd 清除运行目录，使同步标记只能来自新的服务进程。
 	if unit["RuntimeDirectoryPreserve"] != "no" || !slices.Contains(strings.Fields(unit["RuntimeDirectory"]), "systemd/timesync") {
-		return false, enabled, "当前校时服务配置无法确认新的同步结果"
+		return false, enabled, errors.New("当前校时服务配置无法确认新的同步结果")
 	}
-	return active, enabled, ""
+	return active, enabled, nil
 }
 
 func (a *App) syncServerTime(w http.ResponseWriter, r *http.Request) {
@@ -229,9 +248,9 @@ func (a *App) syncServerTime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	active, _, reason := a.timeSyncService(ctx, auto == "yes")
-	if reason != "" {
+	if reason != nil {
 		a.serverTimeMu.Unlock()
-		WriteError(w, http.StatusConflict, "time_sync_unavailable", reason)
+		WriteError(w, http.StatusConflict, "time_sync_unavailable", reason.Error())
 		return
 	}
 	op, err := a.StartOperation("server_time_sync", func(ctx context.Context) (string, error) {

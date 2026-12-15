@@ -1,6 +1,6 @@
 # 宿主机防火墙
 
-**范围**：`/api/v1/server/firewall` 仅供已登录管理员管理本机 UFW。面板安装、启动及升级不启用防火墙，不修改其他服务的规则。
+**范围**：`/api/v1/server/firewall` 仅供已登录管理员管理本机 UFW。面板安装、启动及升级不启用防火墙，不修改其他服务的规则。缺少 UFW 时允许管理员[按需安装](./system-tools.md)，安装任务不执行启用命令或写入入站规则。
 
 **接口**：`GET /api/v1/server/firewall` 返回 `available`、`enabled`、`panel_port`、`rules` 和可选 `message`。`POST …/enable`、`POST …/disable` 启停；`POST …/rules` 接收 `{"port":2222,"protocol":"tcp","action":"allow"}`；`DELETE …/rules?id=…` 删除已列出的可操作规则。
 

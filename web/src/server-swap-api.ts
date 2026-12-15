@@ -10,6 +10,7 @@ export interface SwapEntry {
 }
 
 export interface SwapStatus {
+  missing_tools?: string[]
   total_bytes: number
   used_bytes: number
   entries: SwapEntry[]

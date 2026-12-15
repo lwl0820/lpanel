@@ -9,11 +9,13 @@ import ListState from '../components/ListState.vue'
 import AppIcon from '../components/AppIcon.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 
 const status = shallowRef<ServerTimeStatus>()
 const zones = shallowRef<string[]>()
 const timezone = ref('')
 const loading = ref(true)
+const installing = ref(false)
 const submitting = ref(false)
 const loadError = ref('')
 const zonesError = ref('')
@@ -107,7 +109,7 @@ onMounted(() => {
   void loadStatus()
   void loadZones()
   timer = window.setInterval(() => {
-    if (!statusRequest && !submitting.value) void loadStatus()
+    if (!statusRequest && !submitting.value && !installing.value) void loadStatus()
   }, 5000)
 })
 onBeforeUnmount(() => {
@@ -126,6 +128,7 @@ onBeforeUnmount(() => {
         <OperationBanner :operation="operation" label="同步时间" @close="operation = null"/>
         <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
         <p v-if="result" class="banner ok" role="status"><AppIcon name="check"/>{{ result }}</p>
+        <ToolInstallNotice v-model:installing="installing" feature="time" :missing="status.missing_tools ?? []" :disabled="submitting || !!loadError" @installed="loadStatus"/>
         <div class="settings-grid">
           <section class="summary-box">
             <h2><AppIcon name="clock"/>服务器当地时间</h2>
@@ -163,15 +166,15 @@ onBeforeUnmount(() => {
                     <span class="sub">{{ status.auto_sync === null ? (status.can_set_auto ? '状态未知' : '不可用') : status.auto_sync ? '已开启' : '已关闭' }}</span>
                   </div>
                   <el-switch v-if="status.auto_sync !== null || status.can_set_auto" :model-value="status.auto_sync === true" aria-label="自动校时"
-                    :disabled="submitting || !!loadError || !status.can_set_auto || status.auto_sync === null" @change="setAuto"/>
+                    :disabled="submitting || !!loadError || installing || !status.can_set_auto || status.auto_sync === null" @change="setAuto"/>
                 </div>
                 <div class="setting-line">
                   <div>
                     <b>手动校时</b>
-                    <p v-if="status.message" class="sub">{{ status.message }}</p>
-                    <p v-else-if="!status.can_sync_now" class="sub">当前无法立即同步。</p>
+                    <p v-if="status.message && !status.missing_tools?.length" class="sub">{{ status.message }}</p>
+                    <p v-else-if="!status.can_sync_now && !status.missing_tools?.length" class="sub">当前无法立即同步。</p>
                   </div>
-                  <el-button :disabled="submitting || !!loadError || !status.can_sync_now" @click="syncNow"><AppIcon name="refresh"/>立即同步</el-button>
+                  <el-button :disabled="submitting || !!loadError || installing || !status.can_sync_now" @click="syncNow"><AppIcon name="refresh"/>立即同步</el-button>
                 </div>
               </div>
             </section>

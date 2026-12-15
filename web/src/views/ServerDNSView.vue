@@ -6,6 +6,7 @@ import { errorText } from '../format'
 import ListState from '../components/ListState.vue'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
+import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 
 const status = shallowRef<ServerDNSStatus>()
 const input = ref<InputInstance>()
@@ -112,6 +113,7 @@ onBeforeUnmount(() => lifetime.abort())
         <el-alert v-if="loadError" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
         <el-alert v-if="actionError" :title="actionError" role="alert" type="error" :closable="false" show-icon/>
         <p v-if="result" role="status" class="banner ok"><AppIcon name="check"/>{{ result }}</p>
+        <ToolInstallNotice feature="dns" :missing="status.missing_tools ?? []" :disabled="!!action || loading" @installed="load(true)"/>
         <div class="settings-grid">
           <section class="summary-box" :aria-busy="loading">
             <h2><AppIcon name="network"/>当前使用的 DNS</h2>
@@ -121,7 +123,7 @@ onBeforeUnmount(() => lifetime.abort())
               </li>
             </ol>
             <p v-else>未读到当前使用的 DNS 地址。</p>
-            <p v-if="status.message || !status.can_edit">{{ status.message || '当前服务器的 DNS 设置无法通过面板修改。' }}</p>
+            <p v-if="!status.missing_tools?.length && (status.message || !status.can_edit)">{{ status.message || '当前服务器的 DNS 设置无法通过面板修改。' }}</p>
           </section>
           <section v-if="status.can_edit || status.can_restore" class="panel">
             <el-form v-if="status.can_edit" label-position="top" class="panel-b" @submit.prevent="change('save')">

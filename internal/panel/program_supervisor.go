@@ -2,7 +2,6 @@ package panel
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
@@ -52,22 +51,7 @@ func (a *App) checkProgramSupervisor(ctx context.Context) error {
 }
 
 func (a *App) startSupervisorInstallation(w http.ResponseWriter, r *http.Request) {
-	// 刷新页面后再次提交时，继续跟踪同一个安装操作。
-	a.programsMu.Lock()
-	defer a.programsMu.Unlock()
-	const kind = "program_supervisor_install"
-	op := Operation{Kind: kind, Status: "running"}
-	err := a.DB.QueryRowContext(r.Context(),
-		"SELECT id,created_at,updated_at FROM operations WHERE kind=? AND status='running' LIMIT 1", kind,
-	).Scan(&op.ID, &op.CreatedAt, &op.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		op, err = a.StartOperation(kind, a.ensureProgramSupervisor)
-	}
-	if err != nil {
-		WriteError(w, 500, "operation_error", "无法提交 Supervisor 安装操作")
-		return
-	}
-	WriteJSON(w, http.StatusAccepted, op)
+	a.startToolInstallation(w, r, "program_supervisor_install", a.ensureProgramSupervisor)
 }
 
 func (a *App) ensureProgramSupervisor(ctx context.Context) (string, error) {
@@ -76,13 +60,8 @@ func (a *App) ensureProgramSupervisor(ctx context.Context) (string, error) {
 		return "Supervisor 已就绪", nil
 	}
 	if errors.Is(err, exec.ErrNotFound) {
-		out, err := a.Command(ctx, "apt-get", "update")
-		if err != nil {
-			return string(out), fmt.Errorf("更新系统软件包索引失败：%w", err)
-		}
-		out, err = a.Command(ctx, "apt-get", "install", "-y", "--no-install-recommends", "supervisor")
-		if err != nil {
-			return string(out), fmt.Errorf("安装 Supervisor 软件包失败：%w", err)
+		if log, err := a.installToolPackages(ctx, "supervisor"); err != nil {
+			return log, err
 		}
 	}
 	out, err := a.Command(ctx, "systemctl", "enable", "--now", "supervisor.service")

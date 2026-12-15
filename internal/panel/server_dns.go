@@ -22,11 +22,12 @@ const (
 )
 
 type serverDNSStatus struct {
-	Servers    []string `json:"servers"`
-	CanEdit    bool     `json:"can_edit"`
-	CanRestore bool     `json:"can_restore"`
-	Message    string   `json:"message,omitempty"`
-	MaxServers int      `json:"max_servers,omitzero"`
+	MissingTools []string `json:"missing_tools,omitempty"`
+	Servers      []string `json:"servers"`
+	CanEdit      bool     `json:"can_edit"`
+	CanRestore   bool     `json:"can_restore"`
+	Message      string   `json:"message,omitempty"`
+	MaxServers   int      `json:"max_servers,omitzero"`
 }
 
 type serverDNSState struct {

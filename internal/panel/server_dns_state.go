@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -156,6 +157,11 @@ func (a *App) readResolvedDNS(ctx context.Context, state serverDNSState, backupK
 	state.kind, state.CanRestore = "resolved", backupKind == "resolved"
 	state.Message = "无法读取系统 DNS 服务的运行状态"
 	output, err := a.Command(ctx, "resolvectl", "dns")
+	if errors.Is(err, exec.ErrNotFound) {
+		state.MissingTools = []string{"resolvectl"}
+		state.Message = "缺少系统 DNS 查询工具 resolvectl"
+		return state
+	}
 	if err != nil {
 		return state
 	}

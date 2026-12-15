@@ -2,11 +2,11 @@
 import { computed, reactive, ref } from 'vue'
 import { ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect } from 'element-plus'
 import type { DiskEdit, DiskInput } from '../server-disks-api'
-import { MiB, partitionSize } from '../server-disks'
+import { diskFilesystems, MiB, partitionSize } from '../server-disks'
 import { formatBytes } from '../format'
 import AppIcon from './AppIcon.vue'
 
-const props = defineProps<{ edit: DiskEdit; submitting: boolean; error: string }>()
+const props = defineProps<{ edit: DiskEdit; missing: string[]; submitting: boolean; error: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ submit: [input: DiskInput]; closed: [] }>()
 const selection = props.edit
@@ -17,9 +17,10 @@ const titles = {
   unmount: volume?.mounts.length ? '卸载' : '取消自动挂载',
 }
 const destructive = selection.action === 'format' || selection.action === 'delete'
+const filesystems = diskFilesystems(volume?.size_bytes ?? 0, props.missing)
 const form = reactive({
   all: true, size: '', unit: (available >= 1024 ? 'GiB' : 'MiB') as 'GiB' | 'MiB',
-  filesystem: 'ext4' as 'ext4' | 'xfs', confirmed: false,
+  filesystem: filesystems[0], confirmed: false,
   mountPoint: volume?.configured || '/mnt/' + volume?.path.split('/').pop(), autoMount: false,
 })
 const sizeMiB = computed(() => form.all ? available : partitionSize(form.size, form.unit))
@@ -94,9 +95,9 @@ function submit() {
         <fieldset>
           <legend>文件系统</legend>
           <label v-for="fs in (['ext4', 'xfs'] as const)" :key="fs" :class="{ chosen: form.filesystem === fs }">
-            <input v-model="form.filesystem" type="radio" name="filesystem" :value="fs" :disabled="fs === 'xfs' && selection.volume.size_bytes < 300 * MiB"/>
+            <input v-model="form.filesystem" type="radio" name="filesystem" :value="fs" :disabled="!filesystems.includes(fs)"/>
             <span><strong>{{ fs === 'ext4' ? 'Ext4' : 'XFS' }}</strong>
-              <span class="sub">{{ fs === 'ext4' ? '常规文件存储' : selection.volume.size_bytes < 300 * MiB ? '至少需要 300 MiB' : '适合大文件' }}</span>
+              <span class="sub">{{ missing.includes(`mkfs.${fs}`) ? '未安装格式化工具' : fs === 'ext4' ? '常规文件存储' : filesystems.includes(fs) ? '适合大文件' : '至少需要 300 MiB' }}</span>
             </span>
           </label>
         </fieldset>
