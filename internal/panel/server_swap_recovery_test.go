@@ -12,11 +12,11 @@ func TestServerSwapRestoreAfterStatusReadFailure(t *testing.T) {
 	a, root := testApp(t)
 	path := filepath.Join(root, "swap")
 	a.swapProcPath = filepath.Join(root, "swaps")
-	a.swapFstabPath = filepath.Join(root, "fstab")
+	a.fstabPath = filepath.Join(root, "fstab")
 	fstab := path + " none swap defaults 0 0\n"
 	writeSwapFixture(t, path, "")
 	writeSwapFixture(t, a.swapProcPath, testSwapHeader+path+" file 1024 0 -2\n")
-	writeSwapFixture(t, a.swapFstabPath, fstab)
+	writeSwapFixture(t, a.fstabPath, fstab)
 
 	var commands []string
 	a.Command = func(_ context.Context, command string, args ...string) ([]byte, error) {
@@ -38,7 +38,7 @@ func TestServerSwapRestoreAfterStatusReadFailure(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Fatal(err)
 	}
-	if raw, err := os.ReadFile(a.swapFstabPath); err != nil || string(raw) != fstab {
+	if raw, err := os.ReadFile(a.fstabPath); err != nil || string(raw) != fstab {
 		t.Fatalf("开机配置未保留：%q，%v", raw, err)
 	}
 }
@@ -48,9 +48,9 @@ func TestServerSwapInactiveFileAlias(t *testing.T) {
 	path := filepath.Join(root, "swap")
 	alias := filepath.Join(root, "alias")
 	a.swapProcPath = filepath.Join(root, "swaps")
-	a.swapFstabPath = filepath.Join(root, "fstab")
+	a.fstabPath = filepath.Join(root, "fstab")
 	writeSwapFixture(t, a.swapProcPath, testSwapHeader)
-	writeSwapFixture(t, a.swapFstabPath, alias+" none swap defaults 0 0\n")
+	writeSwapFixture(t, a.fstabPath, alias+" none swap defaults 0 0\n")
 	if err := os.Symlink(path, alias); err != nil {
 		t.Fatal(err)
 	}

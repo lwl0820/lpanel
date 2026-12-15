@@ -28,7 +28,7 @@ func writeSwapFixture(t *testing.T, path, content string) {
 func TestServerSwapAPI(t *testing.T) {
 	a, root := testApp(t)
 	a.swapProcPath = filepath.Join(root, "swaps")
-	a.swapFstabPath = filepath.Join(root, "fstab")
+	a.fstabPath = filepath.Join(root, "fstab")
 	const route = "/api/v1/server/swap"
 	external := filepath.Join(root, "外部 swap")
 	partition := filepath.Join(root, "partition")
@@ -40,10 +40,10 @@ func TestServerSwapAPI(t *testing.T) {
 	}
 	partitionLine := fmt.Sprintf("%s\tnone swap sw 0 0\n", alias)
 	fstab := "# 保留注释\n" + partitionLine + "/dev/root / ext4 defaults 0 1\n"
-	externalLine := fmt.Sprintf("%s\tnone swap sw 0 0\n", encodeSwapPath.Replace(external))
-	writeSwapFixture(t, a.swapFstabPath, fstab+externalLine)
+	externalLine := fmt.Sprintf("%s\tnone swap sw 0 0\n", encodeFstabPath.Replace(external))
+	writeSwapFixture(t, a.fstabPath, fstab+externalLine)
 	partitionProc := fmt.Sprintf("%s partition 4096 8 -2\n", partition)
-	externalProc := fmt.Sprintf("%s file 2048 32 -3\n", encodeSwapPath.Replace(external))
+	externalProc := fmt.Sprintf("%s file 2048 32 -3\n", encodeFstabPath.Replace(external))
 	writeSwapFixture(t, a.swapProcPath, testSwapHeader+partitionProc+externalProc)
 
 	if got := call(a, "GET", route, "", nil).Code; got != 401 {
@@ -120,7 +120,7 @@ func TestServerSwapAPI(t *testing.T) {
 	}
 	aliasLine := fileAlias + " none swap sw 0 0\n"
 	fstab += fileAlias + " none bind defaults 0 0\n"
-	writeSwapFixture(t, a.swapFstabPath, fstab+aliasLine+externalLine)
+	writeSwapFixture(t, a.fstabPath, fstab+aliasLine+externalLine)
 	if state := get(); len(state.Entries) != 2 || state.Entries[1].Type != "file" || state.Entries[1].Path != external {
 		t.Fatalf("交换文件别名未合并到真实路径：%+v", state)
 	}
@@ -132,7 +132,7 @@ func TestServerSwapAPI(t *testing.T) {
 	if _, err := os.Stat(external); err != nil {
 		t.Fatal("停用失败后文件丢失", err)
 	}
-	if raw, err := os.ReadFile(a.swapFstabPath); err != nil || string(raw) != fstab+aliasLine+externalLine {
+	if raw, err := os.ReadFile(a.fstabPath); err != nil || string(raw) != fstab+aliasLine+externalLine {
 		t.Fatalf("停用失败后配置变更：%q，%v", raw, err)
 	}
 	failStop = false
@@ -143,7 +143,7 @@ func TestServerSwapAPI(t *testing.T) {
 	if _, err := os.Stat(external); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("外部交换文件未删除", err)
 	}
-	if raw, err := os.ReadFile(a.swapFstabPath); err != nil || string(raw) != fstab {
+	if raw, err := os.ReadFile(a.fstabPath); err != nil || string(raw) != fstab {
 		t.Fatalf("无关开机配置被修改：%q，%v", raw, err)
 	}
 	if state := get(); len(state.Entries) != 1 || state.TotalBytes != 4096*1024 || !state.Entries[0].Active {
@@ -154,10 +154,10 @@ func TestServerSwapAPI(t *testing.T) {
 func TestServerSwapManagedLifecycle(t *testing.T) {
 	a, root := testApp(t)
 	a.swapProcPath = filepath.Join(root, "swaps")
-	a.swapFstabPath = filepath.Join(root, "fstab")
+	a.fstabPath = filepath.Join(root, "fstab")
 	writeSwapFixture(t, a.swapProcPath, testSwapHeader)
 	const originalFstab = "# 保留原有配置\n"
-	writeSwapFixture(t, a.swapFstabPath, originalFstab)
+	writeSwapFixture(t, a.fstabPath, originalFstab)
 
 	failSize := int64(0)
 	a.Command = func(_ context.Context, command string, args ...string) ([]byte, error) {
@@ -187,7 +187,7 @@ func TestServerSwapManagedLifecycle(t *testing.T) {
 			if info.Size() == failSize {
 				return nil, errors.New("模拟启用新文件失败")
 			}
-			return nil, os.WriteFile(a.swapProcPath, fmt.Appendf([]byte(testSwapHeader), "%s file %d 0 -2\n", encodeSwapPath.Replace(path), info.Size()/1024), 0640)
+			return nil, os.WriteFile(a.swapProcPath, fmt.Appendf([]byte(testSwapHeader), "%s file %d 0 -2\n", encodeFstabPath.Replace(path), info.Size()/1024), 0640)
 		case "swapoff":
 			return nil, os.WriteFile(a.swapProcPath, []byte(testSwapHeader), 0640)
 		default:
@@ -232,7 +232,7 @@ func TestServerSwapManagedLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(path, swapMiB, false)
-	if raw, err := os.ReadFile(a.swapFstabPath); err != nil || string(raw) != originalFstab {
+	if raw, err := os.ReadFile(a.fstabPath); err != nil || string(raw) != originalFstab {
 		t.Fatalf("停用后开机配置错误：%q，%v", raw, err)
 	}
 	if err := change("resize", path, 2); err != nil {
@@ -267,11 +267,11 @@ func TestServerSwapFstabAtomicReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	a := &App{swapFstabPath: link}
+	a := &App{fstabPath: link}
 	if got := swapFstabWith(previous, "/swap", true); got != updated {
 		t.Fatalf("启用配置错误：%q", got)
 	}
-	if err := a.writeSwapFstab(previous, updated); err != nil {
+	if err := a.writeFstab(previous, updated); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {

@@ -24,6 +24,7 @@ const groups: { name: string; links: { to: string; label: string; icon: IconName
     { to: '/domains', label: '域名与证书', icon: 'domains', keywords: 'https ssl 反向代理 绑定' },
   ] },
   { name: '主机配置', links: [
+    { to: '/server/disks', label: '磁盘管理', icon: 'disk', keywords: '硬盘 分区 格式化 挂载 卸载 存储 disk ext4 xfs' },
     { to: '/server/firewall', label: '防火墙', icon: 'firewall', keywords: 'ufw 端口' },
     { to: '/server/swap', label: '交换空间', icon: 'memory', keywords: 'swap 虚拟内存' },
     { to: '/server/dns', label: 'DNS 设置', icon: 'network', keywords: '解析' },

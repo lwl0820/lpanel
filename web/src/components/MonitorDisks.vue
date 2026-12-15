@@ -11,7 +11,10 @@ const { data: disks, error: diskError } = useMonitorPoll(serverMonitor.disks, '�
   <section class="panel">
     <div class="panel-h">
       <h2>磁盘空间</h2>
-      <span v-if="disks && !diskError" class="sample-time">采样于 {{ formatSampleTime(disks.at) }}</span>
+      <div class="inline">
+        <span v-if="disks && !diskError" class="sample-time">采样于 {{ formatSampleTime(disks.at) }}</span>
+        <router-link class="link" to="/server/disks">磁盘管理<AppIcon name="chevron"/></router-link>
+      </div>
     </div>
     <p v-if="diskError" class="panel-b muted" role="status">{{ diskError }}</p>
     <p v-else-if="!disks" class="panel-b muted">正在读取磁盘…</p>

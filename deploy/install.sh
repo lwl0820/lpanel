@@ -261,7 +261,7 @@ if [[ "$auto_cert" == y && "$acme_provider" == zerossl ]]; then
 fi
 [[ ! -e "$root/releases/$version" && ! -e "$root/current" ]] || fail '已有版本目录，请检查上次安装结果后重试'
 # 先确认发行包支持所选功能，失败时可直接换包重试。
-apt-get install -y gnupg nginx certbot
+apt-get install -y gnupg nginx certbot util-linux mount parted e2fsprogs xfsprogs
 if [[ "$install_docker" == y ]]; then
   install -m 0755 -d /etc/apt/keyrings
   curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o "$work/docker.asc"

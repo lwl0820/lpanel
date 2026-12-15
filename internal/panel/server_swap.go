@@ -48,8 +48,8 @@ func (a *App) registerServerSwap() error {
 				return
 			}
 			op, err := a.StartOperation("server_swap", func(ctx context.Context) (string, error) {
-				a.swapMu.Lock()
-				defer a.swapMu.Unlock()
+				a.storageMu.Lock()
+				defer a.storageMu.Unlock()
 				if err := a.changeServerSwap(ctx, action, input); err != nil {
 					return "", err
 				}
@@ -66,8 +66,8 @@ func (a *App) registerServerSwap() error {
 }
 
 func (a *App) getServerSwap(w http.ResponseWriter, r *http.Request) {
-	a.swapMu.Lock()
-	defer a.swapMu.Unlock()
+	a.storageMu.Lock()
+	defer a.storageMu.Unlock()
 	state, err := a.readServerSwap(r.Context())
 	if err != nil {
 		WriteError(w, 500, "swap_read_error", "无法读取交换空间")
@@ -141,7 +141,7 @@ func (a *App) changeServerSwap(ctx context.Context, action string, input swapReq
 				return err
 			}
 		}
-		if err := a.writeSwapFstab(state.fstab, swapFstabWith(state.fstab, path, true)); err != nil {
+		if err := a.writeFstab(state.fstab, swapFstabWith(state.fstab, path, true)); err != nil {
 			if !entry.Active {
 				restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 				defer cancel()
@@ -168,12 +168,12 @@ func (a *App) changeServerSwap(ctx context.Context, action string, input swapReq
 		}
 	case "disable", "delete":
 		updated := swapFstabWith(state.fstab, path, false)
-		if err := a.writeSwapFstab(state.fstab, updated); err != nil {
+		if err := a.writeFstab(state.fstab, updated); err != nil {
 			return restoreActive(err)
 		}
 		if action == "delete" {
 			if err := os.Remove(path); err != nil {
-				return restoreActive(errors.Join(fmt.Errorf("无法删除交换文件：%w", err), a.writeSwapFstab(updated, state.fstab)))
+				return restoreActive(errors.Join(fmt.Errorf("无法删除交换文件：%w", err), a.writeFstab(updated, state.fstab)))
 			}
 			if entry.Managed {
 				_, err := a.DB.Exec("DELETE FROM server_swap_files WHERE path=?", path)
@@ -215,7 +215,7 @@ func (a *App) createSwapFile(ctx context.Context, fstab string, sizeMiB int64) e
 	if err := a.runSwapCommand(ctx, "swapon", "--", path); err != nil {
 		return remove(err)
 	}
-	if err := a.writeSwapFstab(fstab, swapFstabWith(fstab, path, true)); err != nil {
+	if err := a.writeFstab(fstab, swapFstabWith(fstab, path, true)); err != nil {
 		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 		defer cancel()
 		if stopErr := a.runSwapCommand(restore, "swapoff", "--", path); stopErr != nil {

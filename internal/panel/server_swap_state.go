@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"golang.org/x/sys/unix"
 )
@@ -39,9 +38,6 @@ type swapState struct {
 
 	fstab string
 }
-
-var decodeSwapPath = strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
-var encodeSwapPath = strings.NewReplacer(`\`, `\134`, " ", `\040`, "\t", `\011`, "\n", `\012`)
 
 func inspectSwapPath(source string, activeType string) swapEntry {
 	entry := swapEntry{Path: source, Type: "unknown", identity: swapIdentity{path: source}}
@@ -130,7 +126,7 @@ func (a *App) readActiveSwap() ([]swapEntry, error) {
 		if sizeErr != nil || usedErr != nil || size < 0 || used < 0 {
 			return nil, errors.New("无法识别交换空间容量")
 		}
-		entry := inspectSwapPath(decodeSwapPath.Replace(fields[0]), fields[1])
+		entry := inspectSwapPath(decodeFstabPath.Replace(fields[0]), fields[1])
 		entry.Active = true
 		entry.SizeBytes = new(size * 1024)
 		entry.UsedBytes = used * 1024
@@ -144,7 +140,7 @@ func (a *App) readServerSwap(ctx context.Context) (swapState, error) {
 	if err != nil {
 		return swapState{}, err
 	}
-	fstab, err := os.ReadFile(a.swapFstabPath)
+	fstab, err := os.ReadFile(a.fstabPath)
 	if err != nil {
 		return swapState{}, fmt.Errorf("无法读取开机交换配置：%w", err)
 	}
@@ -215,7 +211,7 @@ func swapFstabEntry(line string) (path, options string) {
 	if len(fields) >= 4 {
 		options = fields[3]
 	}
-	return decodeSwapPath.Replace(fields[0]), options
+	return decodeFstabPath.Replace(fields[0]), options
 }
 
 func swapFstabWith(fstab, path string, enabled bool) string {
@@ -261,63 +257,7 @@ func swapFstabWith(fstab, path string, enabled bool) string {
 		if updated.Len() != 0 && !strings.HasSuffix(updated.String(), "\n") {
 			updated.WriteByte('\n')
 		}
-		fmt.Fprintf(&updated, "%s none swap defaults 0 0\n", encodeSwapPath.Replace(path))
+		fmt.Fprintf(&updated, "%s none swap defaults 0 0\n", encodeFstabPath.Replace(path))
 	}
 	return updated.String()
-}
-
-func (a *App) writeSwapFstab(previous, updated string) error {
-	if previous == updated {
-		return nil
-	}
-	path, err := filepath.EvalSymlinks(a.swapFstabPath)
-	if err != nil {
-		return fmt.Errorf("无法定位开机交换配置：%w", err)
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return fmt.Errorf("无法读取开机交换配置属性：%w", err)
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return fmt.Errorf("无法打开开机交换配置目录：%w", err)
-	}
-	defer dir.Close()
-	f, err := os.CreateTemp(dir.Name(), ".lpanel-fstab-")
-	if err != nil {
-		return fmt.Errorf("无法创建开机交换配置临时文件：%w", err)
-	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-
-	owner := info.Sys().(*syscall.Stat_t)
-	if err := f.Chown(int(owner.Uid), int(owner.Gid)); err != nil {
-		return fmt.Errorf("无法保留开机交换配置所有权：%w", err)
-	}
-	if err := f.Chmod(info.Mode()); err != nil {
-		return fmt.Errorf("无法保留开机交换配置权限：%w", err)
-	}
-	if _, err := f.WriteString(updated); err != nil {
-		return fmt.Errorf("无法写入开机交换配置：%w", err)
-	}
-	if err := f.Sync(); err != nil {
-		return fmt.Errorf("无法同步开机交换配置：%w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("无法关闭开机交换配置：%w", err)
-	}
-
-	current, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("无法读取开机交换配置：%w", err)
-	}
-	if string(current) != previous {
-		return errors.New("开机交换配置已变更，请刷新后重试")
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return fmt.Errorf("无法替换开机交换配置：%w", err)
-	}
-	// 替换已生效，尽量同步目录项；同步失败时原有或新配置仍各自完整。
-	_ = dir.Sync()
-	return nil
 }

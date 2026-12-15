@@ -28,7 +28,7 @@ type App struct {
 	programsMu   sync.Mutex
 	configMu     sync.RWMutex
 	firewallMu   sync.Mutex
-	swapMu       sync.Mutex
+	storageMu    sync.Mutex
 	serverTimeMu sync.Mutex
 	serverDNSMu  sync.Mutex
 	Root         string
@@ -47,7 +47,7 @@ type App struct {
 	panelIPCertificateProbe func(context.Context, string, [sha256.Size]byte) error
 	firewallFS              fs.FS
 	swapProcPath            string
-	swapFstabPath           string
+	fstabPath               string
 	serverTimeSyncMarker    string
 	serverDNSHostRoot       string
 	serverTimeSyncRunning   atomic.Bool
@@ -113,7 +113,7 @@ func Open(root, version string) (*App, error) {
 	a.panelIPCertificateProbe = probePanelIPCertificate
 	a.firewallFS = os.DirFS("/")
 	a.swapProcPath = "/proc/swaps"
-	a.swapFstabPath = "/etc/fstab"
+	a.fstabPath = "/etc/fstab"
 	a.serverDNSHostRoot = "/"
 	a.serverTimeSyncMarker = "/run/systemd/timesync/synchronized"
 	a.programSupervisorConfig = "/etc/supervisor/supervisord.conf"
@@ -127,6 +127,10 @@ func Open(root, version string) (*App, error) {
 		}
 		if name == "ufw" || name == "resolvectl" {
 			cmd.Env = append(cmd.Env, "LC_ALL=C", "LANGUAGE=C")
+		}
+		if name == "parted" {
+			// 固定机器输出中的 free 字段，同时保留中文 GPT 分区名。
+			cmd.Env = append(cmd.Env, "LC_ALL=C.UTF-8", "LANGUAGE=C")
 		}
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -156,6 +160,7 @@ func Open(root, version string) (*App, error) {
 	}
 	a.registerServerFiles()
 	a.registerServerFirewall()
+	a.registerServerDisks()
 	a.registerServerTime()
 	a.registerServerDNS()
 	a.registerImages()

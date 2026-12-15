@@ -12,6 +12,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/server/monitor', redirect: '/' },
   { path: '/server/processes', component: () => import('./views/ServerProcessesView.vue'), meta: { title: '实时进程' } },
   { path: '/server/files', component: () => import('./views/ServerFilesView.vue'), meta: { title: '文件管理' } },
+  { path: '/server/disks', component: () => import('./views/ServerDisksView.vue'), meta: { title: '磁盘管理' } },
   { path: '/server/firewall', component: () => import('./views/ServerFirewallView.vue'), meta: { title: '防火墙' } },
   { path: '/server/swap', component: () => import('./views/ServerSwapView.vue'), meta: { title: '交换空间' } },
   { path: '/server/time', component: () => import('./views/ServerTimeView.vue'), meta: { title: '时区与时间同步' } },
