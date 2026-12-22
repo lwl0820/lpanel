@@ -143,7 +143,7 @@ async function done(result: BindResult) {
       <button type="button" class="icon-btn" aria-label="关闭" @click="accessURL = ''"><AppIcon name="x"/></button>
     </div>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-    <section class="panel">
+    <section class="panel list-panel">
       <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="domains" title="还没有绑定域名" description="先将域名解析到本服务器，再绑定面板、项目、程序或网站。" @retry="reload">
         <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button></template>
         <div class="panel-h">

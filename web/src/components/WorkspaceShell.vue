@@ -197,6 +197,7 @@ kbd { margin-left: auto; background: var(--surface); font: 12px/1.6 var(--font);
 .destinations .icon + .icon { margin-left: auto; }
 .destinations p { padding: 16px 0; text-align: center; }
 @media(min-width:821px) {
+  .content { height: 100dvh; padding-block: clamp(14px, 3vh, 32px); }
   .compact { --nav-width: 74px; }
   .compact .rail-top { height: auto; display: grid; padding: 18px 0 8px; justify-content: center; gap: 10px; }
   .compact :is(.rail span,kbd,.avatar,.nav-group h2,.nav-link::after) { display: none; }

@@ -81,52 +81,49 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
     </PageHeader>
     <ToolInstallNotice v-if="summary && !summary.cpu_model" feature="overview"/>
     <MonitorSummary :data="summary" :error="summaryError"/>
-    <div class="home-pair">
-      <MonitorHistory/>
-      <HostInfo :data="summaryError ? undefined : summary">
-        <router-link v-if="data" class="text-link" to="/settings?tab=upgrade">LPanel {{ data.upgrade.current }} <AppIcon name="chevron"/></router-link>
-      </HostInfo>
-    </div>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-    <div class="home-pair resources">
-      <ListState :loading="loading" :error="loadError" @retry="reload">
-        <div v-if="data" class="resource-column">
-          <section class="panel services">
-            <h2>托管资源</h2>
-            <div>
-              <router-link v-for="s in stats" :key="s.to" :to="s.to">
-                <span class="service-label"><AppIcon :name="s.icon"/>{{ s.label }}<AppIcon name="chevron"/></span>
-                <strong>{{ s.value }}</strong><span class="muted">{{ s.hint }}</span>
-              </router-link>
-            </div>
-          </section>
-          <section class="panel tasks">
-            <div class="panel-h">
-              <h2>待处理 <span class="tag" :class="{ warn: todos.length }">{{ todos.length }}</span></h2>
-              <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
-            </div>
-            <p v-if="!todos.length" class="all-clear"><AppIcon name="check"/>暂无待处理的证书或升级</p>
-            <div v-for="t in todos" :key="t.kind === 'upgrade' ? t.kind : t.binding.id" class="task">
-              <template v-if="t.kind === 'cert-failed'">
-                <AppIcon name="alert" class="danger"/>
-                <div><b>{{ t.binding.domain }} 证书申请失败</b><p class="sub">{{ t.binding.certificate_error || '请检查域名解析和 80 端口后重试。' }}</p></div>
-                <el-button size="small" :disabled="busy" @click="certificate(t.binding)">重新申请</el-button>
-              </template>
-              <template v-else-if="t.kind === 'cert-expiring'">
-                <AppIcon name="clock" :class="{ danger: t.days < 0 }"/>
-                <div><b>{{ t.binding.domain }} 证书{{ t.days < 0 ? '已过期' : t.days ? t.days + ' 天后到期' : '将在 24 小时内到期' }}</b><p class="sub">到期日 {{ formatDate(t.binding.expires_at) }}</p></div>
-                <el-button size="small" :disabled="busy" @click="certificate(t.binding)">续期</el-button>
-              </template>
-              <template v-else>
-                <AppIcon name="up"/>
-                <div><b>可升级到 {{ data.upgrade.latest }}</b><p class="sub">当前 {{ data.upgrade.current }}<template v-if="data.upgrade.checked_at"> · 检查于 {{ formatTime(data.upgrade.checked_at) }}</template></p></div>
-                <el-button size="small" @click="$router.push('/settings?tab=upgrade')">查看</el-button>
-              </template>
-            </div>
-          </section>
-        </div>
-      </ListState>
-      <div class="resource-column">
+    <div class="dashboard">
+      <div class="page dashboard-column">
+        <MonitorHistory/>
+        <ListState :loading="loading" :error="loadError" @retry="reload">
+          <div v-if="data" class="page">
+            <section class="panel services">
+              <h2>托管资源</h2>
+              <div>
+                <router-link v-for="s in stats" :key="s.to" :to="s.to">
+                  <span class="service-label"><AppIcon :name="s.icon"/>{{ s.label }}<AppIcon name="chevron"/></span>
+                  <strong>{{ s.value }}</strong><span class="muted">{{ s.hint }}</span>
+                </router-link>
+              </div>
+            </section>
+            <section class="panel tasks">
+              <div class="panel-h">
+                <h2>待处理 <span class="tag" :class="{ warn: todos.length }">{{ todos.length }}</span></h2>
+                <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
+              </div>
+              <p v-if="!todos.length" class="all-clear"><AppIcon name="check"/>暂无待处理的证书或升级</p>
+              <div v-for="t in todos" :key="t.kind === 'upgrade' ? t.kind : t.binding.id" class="task">
+                <template v-if="t.kind === 'cert-failed'">
+                  <AppIcon name="alert" class="danger"/>
+                  <div><b>{{ t.binding.domain }} 证书申请失败</b><p class="sub">{{ t.binding.certificate_error || '请检查域名解析和 80 端口后重试。' }}</p></div>
+                  <el-button size="small" :disabled="busy" @click="certificate(t.binding)">重新申请</el-button>
+                </template>
+                <template v-else-if="t.kind === 'cert-expiring'">
+                  <AppIcon name="clock" :class="{ danger: t.days < 0 }"/>
+                  <div><b>{{ t.binding.domain }} 证书{{ t.days < 0 ? '已过期' : t.days ? t.days + ' 天后到期' : '将在 24 小时内到期' }}</b><p class="sub">到期日 {{ formatDate(t.binding.expires_at) }}</p></div>
+                  <el-button size="small" :disabled="busy" @click="certificate(t.binding)">续期</el-button>
+                </template>
+                <template v-else>
+                  <AppIcon name="up"/>
+                  <div><b>可升级到 {{ data.upgrade.latest }}</b><p class="sub">当前 {{ data.upgrade.current }}<template v-if="data.upgrade.checked_at"> · 检查于 {{ formatTime(data.upgrade.checked_at) }}</template></p></div>
+                  <el-button size="small" @click="$router.push('/settings?tab=upgrade')">查看</el-button>
+                </template>
+              </div>
+            </section>
+          </div>
+        </ListState>
+      </div>
+      <div class="page dashboard-column">
         <MonitorDisks/>
         <section v-if="data" class="panel access">
           <div class="panel-h">
@@ -139,6 +136,9 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
             <dt>证书账户</dt><dd><router-link to="/domains/acme-accounts" class="link">管理 ACME 账户<AppIcon name="chevron"/></router-link></dd>
           </dl>
         </section>
+        <HostInfo :data="summaryError ? undefined : summary">
+          <router-link v-if="data" class="text-link" to="/settings?tab=upgrade">LPanel {{ data.upgrade.current }} <AppIcon name="chevron"/></router-link>
+        </HostInfo>
       </div>
     </div>
     <RequestCertificateDialog v-model:open="certificateDialog" :binding="certificateBinding" @done="certificateDone"/>
@@ -146,10 +146,24 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 </template>
 
 <style scoped>
-.home-pair { display: grid; grid-template-columns: minmax(0,1.75fr) minmax(300px,1fr); gap: var(--gap); }
-.home-pair:has(.expanded) { grid-template-columns: minmax(0,1fr); }
-.resources { align-items: start; }
-.resource-column { display: grid; gap: var(--gap); min-width: 0; }
+.dashboard { display: grid; grid-template-columns: minmax(0,1fr); gap: var(--gap); }
+.dashboard, .dashboard-column { grid-auto-rows: max-content; align-content: start; }
+@media(max-width:820px) {
+  .dashboard-column { display: contents; }
+  .dashboard :deep(.history) { order: -2; }
+  .dashboard :deep(.host-info) { order: -1; }
+}
+@media(min-width:821px) {
+  .dashboard { min-height: 0; overflow: auto; }
+  .home :deep(.metrics) { flex: none; }
+}
+@media(min-width:1051px) {
+  .dashboard { grid-template-columns: minmax(0,1.75fr) minmax(300px,1fr); }
+  .dashboard:not(:has(.expanded)) { grid-template-rows: minmax(0,1fr); }
+  .dashboard-column { min-height: 0; overflow: auto; }
+  .dashboard-column:has(.expanded) { display: contents; }
+  .dashboard :deep(.expanded) { grid-column: 1/-1; }
+}
 .services { padding: 18px 0 22px; }
 .services h2 { margin: 0 var(--pad) 18px; }
 .services > div { display: grid; grid-template-columns: repeat(3,1fr); }
@@ -168,9 +182,6 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 .access dl { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: baseline; gap: 14px; }
 dt { color: var(--muted); font-size: 13px; }
 
-@media (max-width: 1050px) {
-  .home-pair { grid-template-columns: minmax(0,1fr); }
-}
 @media(max-width:650px) {
   .home .sample-time { display: none; }
   .services > div { grid-template-columns: 1fr; }

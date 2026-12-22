@@ -294,8 +294,25 @@ pre { white-space: pre-wrap; background: #142729; color: #d6eee8; padding: 16px;
 .sample-time { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
 .sample-time::before { content: ''; width: 7px; height: 7px; border-radius: 100%; background: var(--cpu); box-shadow: 0 0 0 4px var(--tint); }
 
+/* 桌面端只约束路由根节点，内嵌的 .page 仍按内容排版。 */
+@media (min-width: 821px) {
+  .content > .page { height: 100%; display: flex; flex-direction: column; }
+  .content > .page > .page-head { flex: none; }
+  .content > .page > :is(.banner, .el-alert, .log) { flex: none; max-height: 24dvh; overflow: auto; }
+  .content > .page > :is(.panel, .state, .settings-grid), .scroll-region {
+    min-height: 0; overflow: auto;
+  }
+  .content > .page > .panel-b { flex-shrink: 0; max-height: 32dvh; }
+  .list-panel { display: flex; flex-direction: column; }
+  .list-panel > * { flex: none; }
+  .list-panel > :is(.tbl-wrap, .table-scroll) { flex: 0 1 auto; min-height: 104px; }
+}
+@media (min-width: 981px) {
+  .list-panel .rtable thead th { position: sticky; top: 0; z-index: 1; }
+}
+
 /* 资源清单及明细 */
-.table-scroll, .tbl-wrap, .ports { overflow: auto; border-radius: 0 0 var(--radius) var(--radius); }
+.table-scroll, .tbl-wrap, .ports { position: relative; overflow: auto; border-radius: 0 0 var(--radius) var(--radius); }
 table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; }
 th, td { padding: 16px 14px; overflow-wrap: anywhere; }
 th { padding-block: 11px; color: var(--secondary); font-size: 13px; font-weight: 550; background: var(--wash); }

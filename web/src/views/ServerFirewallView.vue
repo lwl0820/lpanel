@@ -101,7 +101,7 @@ async function removeRule(rule: FirewallRule) {
         <ToolInstallNotice v-if="!status.available" v-model:installing="installing" feature="firewall" :missing="['ufw']" :disabled="busy" @installed="load"/>
         <p v-else-if="status.message" class="banner warn" role="status">{{ status.message }}</p>
       </section>
-      <section v-if="status.available || status.rules.length" class="panel">
+      <section v-if="status.available || status.rules.length" class="panel list-panel">
         <div class="panel-h">
           <h2>入站规则 <span class="tag">{{ status.rules.length }}</span></h2>
           <span v-if="status.available && !status.enabled" class="pill warn">启用防火墙后生效</span>

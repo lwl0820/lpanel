@@ -55,7 +55,7 @@ const sortedProcesses = computed(() => {
       <span v-if="processes && !processError" :class="paused ? 'muted' : 'sample-time'">采样于 {{ formatSampleTime(processes.at) }}</span>
       <router-link class="link" to="/">概览<AppIcon name="arrow"/></router-link>
     </PageHeader>
-    <section class="panel">
+    <section class="panel list-panel">
       <div class="panel-h">
         <FilterField v-model="query" placeholder="搜索进程名或 PID"/>
         <div v-if="!processError && processes" class="inline">
@@ -91,7 +91,7 @@ const sortedProcesses = computed(() => {
 </template>
 
 <style scoped>
-.table-scroll { max-height: calc(100dvh - 242px); min-height: 240px; }
+@media (max-width:820px) { .table-scroll { max-height: calc(100dvh - 242px); min-height: 240px; } }
 table { white-space: nowrap; }
 th:not(:first-child), td:not(:first-child) { text-align: right; }
 th { position: sticky; top: 0; z-index: 1; }

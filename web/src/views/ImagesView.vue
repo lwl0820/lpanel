@@ -100,6 +100,9 @@ async function confirm() {
   </el-dialog>
 </template>
 <style scoped>
+@media(min-width:821px) {
+  .panel-h { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+}
 .image { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; gap: 12px 20px; padding: 18px var(--pad); align-items: center; }
 .image + .image { border-top: 1px solid var(--line); }
 .image:hover { background: var(--wash); }

@@ -143,7 +143,7 @@ const menu = (account: ACMEAccount): MenuItem[] => [
     </PageHeader>
     <ToolInstallNotice feature="certificates" @installed="load"/>
     <el-alert v-if="deleteError" :title="deleteError" type="error" show-icon @close="deleteError = ''"/>
-    <div :class="{ panel: !data?.accounts.length || loading || loadError }">
+    <div class="scroll-region" :class="{ panel: !data?.accounts.length || loading || loadError }">
       <ListState :loading="loading" :error="loadError" :empty="!data?.accounts.length" icon="cert" title="还没有证书账户" description="添加证书提供商的账户后，即可申请 HTTPS 证书。" @retry="load">
         <div class="collection">
           <article v-for="account in data?.accounts" :key="account.id" class="panel">

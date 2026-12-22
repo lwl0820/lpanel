@@ -527,7 +527,7 @@ function menu(entry: ServerFileEntry): MenuItem[] {
     </PageHeader>
     <ToolInstallNotice feature="files" @installed="loadDirectory()"/>
 
-    <div ref="filePanel" class="panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
+    <div ref="filePanel" class="panel list-panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
       <div class="location">
         <form v-if="pathDraft !== undefined" @submit.prevent="!busy && loadDirectory(pathDraft)" @keydown.esc="!busy && cancelPath()">
           <el-input ref="pathInput" v-model="pathDraft" class="mono-input" aria-label="文件夹路径" placeholder="从 / 开始输入路径" :readonly="busy" autocapitalize="none" spellcheck="false" @input="directory && (loadError = '')"/>
@@ -762,7 +762,6 @@ function menu(entry: ServerFileEntry): MenuItem[] {
 .file-upload-error { color: var(--red); }
 .file-path, .file-errors, .file-uploads { overflow-wrap: anywhere; white-space: pre-wrap; }
 .file-size-progress { padding: 12px var(--pad); color: var(--accent); }
-.file-table-region { max-height: max(360px,calc(100dvh - 310px)); }
 .file-table { table-layout: fixed; }
 thead th { position: sticky; z-index: 2; top: 0; padding-inline: 8px; }
 thead th:first-child { width: 48px; }
@@ -822,6 +821,8 @@ tbody tr.picked :is(td,th) { background: var(--selected); }
   .file-size-content, .row-act { justify-content: flex-end; }
   .file-owner { text-align: right; }
   .file-toolbar .actions { margin-left: 0; }
+}
+@media(max-width:820px) {
   .file-table-region { max-height: max(440px,calc(100dvh - 340px)); }
 }
 @media(max-width:620px) {

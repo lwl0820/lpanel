@@ -383,7 +383,7 @@ watch(() => route.query.new, (value) => {
     <ToolInstallNotice feature="projects" @installed="load"/>
     <iframe name="project-export" title="项目导出" sandbox="allow-same-origin allow-downloads" hidden @load="showExportError"/>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-    <div :class="{ panel: !items.length || loadError || loading }">
+    <div class="scroll-region" :class="{ panel: !items.length || loadError || loading }">
       <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="projects" title="还没有编排项目" description="粘贴 Docker Compose 配置，或导入已有的项目压缩包。" @retry="reload">
         <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建项目</el-button></template>
         <div class="list-tools">
@@ -539,6 +539,10 @@ watch(() => route.query.new, (value) => {
 
 <style scoped>
 .project { margin-top: 16px; }
+@media(min-width:821px) {
+  .list-tools { position: sticky; top: 0; z-index: 1; background: var(--canvas); padding-bottom: 12px; }
+  .list-tools + .project { margin-top: 0; }
+}
 .project-main,.project-summary,.block-h { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; }
 .project-main { padding: 20px var(--pad) 16px; }
 h2 .pill { margin-left: 6px; }

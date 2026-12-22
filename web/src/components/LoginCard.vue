@@ -78,6 +78,10 @@ label { display: block; margin: 22px 0 9px; font-weight: 600; }
 .login-form .el-button { width: 100%; margin-top: 32px; font-size: 16px; height: 50px; }
 .captcha-line { display: flex; gap: 12px; }
 .captcha-line img { display: block; max-width: min(35vw, 158px); border-radius: 6px; }
+@media(min-width: 821px) {
+  .login { height: 100dvh; grid-template-rows: minmax(0,1fr); }
+  .login-body { overflow: auto; }
+}
 @media(max-width: 820px) {
   .theme { right: 12px; top: 10px; }
   .login { grid-template-columns: minmax(0,1fr); place-content: center; justify-items: center; padding: 52px 7% 32px; background: linear-gradient(var(--tint), var(--surface) 46vh); }

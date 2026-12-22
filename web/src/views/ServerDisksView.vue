@@ -120,92 +120,94 @@ async function submit(input: DiskInput) {
     <div v-if="!disks.length && !missing.includes('lsblk')" class="panel">
       <ListState :loading="loading" :error="loadError" empty icon="disk" title="未发现磁盘" description="连接磁盘后，点击刷新重新读取。" @retry="load"/>
     </div>
-    <section v-for="{ disk, rows } in cards" :key="disk.path" class="panel drive" :aria-label="disk.path" :aria-busy="locked">
-      <header class="drive-head">
-        <span class="tile" :class="{ info: disk.table_lock }"><AppIcon name="disk"/></span>
-        <div class="drive-title">
-          <h2>{{ disk.path }}</h2>
-          <span v-if="disk.table" class="tag">{{ disk.table === 'dos' ? 'MBR' : disk.table.toUpperCase() }}</span>
-          <span v-if="disk.table_lock" class="table-lock"><AppIcon name="lock"/>{{ disk.table_lock }}</span>
-        </div>
-        <p v-if="disk.model || disk.serial" class="sub">
-          <span v-if="disk.model">{{ disk.model }}</span><span v-if="disk.serial">序列号 {{ disk.serial }}</span>
-        </p>
-        <strong class="drive-size">{{ formatBytes(disk.size_bytes) }}</strong>
-        <button v-if="rows.length" class="icon-btn" :aria-expanded="!collapsed.has(disk.path)"
-          :title="collapsed.has(disk.path) ? '展开分区' : '收起分区'" :aria-label="(collapsed.has(disk.path) ? '展开分区 ' : '收起分区 ') + disk.path"
-          @click="collapsed.has(disk.path) ? collapsed.delete(disk.path) : collapsed.add(disk.path)">
-          <AppIcon name="down"/>
-        </button>
-      </header>
-      <template v-if="!collapsed.has(disk.path) && rows.length">
-        <div class="disk-map" aria-hidden="true">
-          <div v-for="row in rows" :key="row.volume?.path ?? row.start" :class="['segment', row.tone]"
-            :style="{ flexGrow: row.size / disk.size_bytes }" :title="row.name + ' · ' + formatBytes(row.size)">
-            <span>{{ row.name.replace('/dev/', '') }}<span> · {{ formatBytes(row.size) }}</span></span>
+    <div v-if="cards.length" class="page scroll-region">
+      <section v-for="{ disk, rows } in cards" :key="disk.path" class="panel drive" :aria-label="disk.path" :aria-busy="locked">
+        <header class="drive-head">
+          <span class="tile" :class="{ info: disk.table_lock }"><AppIcon name="disk"/></span>
+          <div class="drive-title">
+            <h2>{{ disk.path }}</h2>
+            <span v-if="disk.table" class="tag">{{ disk.table === 'dos' ? 'MBR' : disk.table.toUpperCase() }}</span>
+            <span v-if="disk.table_lock" class="table-lock"><AppIcon name="lock"/>{{ disk.table_lock }}</span>
           </div>
-        </div>
-        <div class="tbl-wrap">
-          <table class="rtable" :aria-label="disk.path + ' 分区与未分配空间'">
-            <thead><tr><th>分区</th><th>容量</th><th>文件系统</th><th>挂载位置</th><th>操作</th></tr></thead>
-            <tbody>
-              <tr v-for="row in rows" :key="row.volume?.path ?? row.start" :class="row.tone">
-                <td>
-                  <div class="part-name"><i aria-hidden="true"/><strong>{{ row.name }}</strong></div>
-                  <span v-if="row.volume?.label" class="sub">{{ row.volume.label }}</span>
-                  <span v-if="row.area && disk.free.length > 1" class="sub">起始位置 {{ formatBytes(row.start) }}</span>
-                </td>
-                <td data-label="容量">{{ formatBytes(row.size) }}</td>
-                <template v-if="row.volume">
-                  <td data-label="文件系统">
-                    <span v-if="row.volume.filesystem">{{ row.volume.filesystem === 'xfs' ? 'XFS' : row.volume.filesystem }}</span>
-                    <span v-else-if="row.tone === 'empty'" class="tag warn">未格式化</span>
-                    <span v-else class="muted">—</span>
-                  </td>
-                  <td data-label="挂载位置">
-                    <div>
-                      <template v-for="point in row.volume.mounts" :key="point">
-                        <router-link v-if="point.startsWith('/')" class="mount-link" :title="'打开目录 ' + point" :to="{ path: '/server/files', query: { path: point } }">
-                          <AppIcon name="folder"/><span class="mono">{{ point }}</span>
-                        </router-link>
-                        <span v-else>交换空间</span>
-                      </template>
-                      <span v-if="!row.volume.mounts.length" class="muted">{{ row.volume.filesystem ? '未挂载' : '—' }}</span>
-                      <span v-if="row.volume.configured" class="sub">{{ row.volume.managed ? '开机自动挂载' : '已有挂载配置' }}</span>
-                    </div>
-                  </td>
+          <p v-if="disk.model || disk.serial" class="sub">
+            <span v-if="disk.model">{{ disk.model }}</span><span v-if="disk.serial">序列号 {{ disk.serial }}</span>
+          </p>
+          <strong class="drive-size">{{ formatBytes(disk.size_bytes) }}</strong>
+          <button v-if="rows.length" class="icon-btn" :aria-expanded="!collapsed.has(disk.path)"
+            :title="collapsed.has(disk.path) ? '展开分区' : '收起分区'" :aria-label="(collapsed.has(disk.path) ? '展开分区 ' : '收起分区 ') + disk.path"
+            @click="collapsed.has(disk.path) ? collapsed.delete(disk.path) : collapsed.add(disk.path)">
+            <AppIcon name="down"/>
+          </button>
+        </header>
+        <template v-if="!collapsed.has(disk.path) && rows.length">
+          <div class="disk-map" aria-hidden="true">
+            <div v-for="row in rows" :key="row.volume?.path ?? row.start" :class="['segment', row.tone]"
+              :style="{ flexGrow: row.size / disk.size_bytes }" :title="row.name + ' · ' + formatBytes(row.size)">
+              <span>{{ row.name.replace('/dev/', '') }}<span> · {{ formatBytes(row.size) }}</span></span>
+            </div>
+          </div>
+          <div class="tbl-wrap">
+            <table class="rtable" :aria-label="disk.path + ' 分区与未分配空间'">
+              <thead><tr><th>分区</th><th>容量</th><th>文件系统</th><th>挂载位置</th><th>操作</th></tr></thead>
+              <tbody>
+                <tr v-for="row in rows" :key="row.volume?.path ?? row.start" :class="row.tone">
                   <td>
-                    <div v-if="row.volume.protection" class="protection"><AppIcon name="lock"/>{{ row.volume.protection }}</div>
-                    <div v-else class="row-act">
-                      <el-button v-if="row.volume.mounts.length && row.volume.actions.includes('unmount')" size="small" :disabled="locked || missing.includes('umount')" @click="open({ action: 'unmount', disk, volume: row.volume })">卸载</el-button>
-                      <el-button v-else-if="row.volume.actions.includes('mount')" size="small" :disabled="locked || missing.includes('mount')" @click="open({ action: 'mount', disk, volume: row.volume })">挂载</el-button>
-                      <el-button v-else-if="row.volume.actions.includes('format')" size="small" :disabled="locked || !diskFilesystems(row.volume.size_bytes, missing).length" @click="open({ action: 'format', disk, volume: row.volume })">格式化</el-button>
-                      <RowMenu v-if="row.menu.length" :items="row.menu" :label="row.name + ' 的更多操作'" :disabled="locked"/>
-                      <span v-if="!row.volume.actions.length" class="muted">仅可查看</span>
-                    </div>
+                    <div class="part-name"><i aria-hidden="true"/><strong>{{ row.name }}</strong></div>
+                    <span v-if="row.volume?.label" class="sub">{{ row.volume.label }}</span>
+                    <span v-if="row.area && disk.free.length > 1" class="sub">起始位置 {{ formatBytes(row.start) }}</span>
                   </td>
-                </template>
-                <template v-else>
-                  <td colspan="2" class="free-hint">{{ disk.table ? '可用于新建分区' : '首次分区将创建 GPT 分区表' }}</td>
-                  <td>
-                    <div class="row-act">
-                      <el-button size="small" type="primary" :disabled="locked || missing.includes('parted')" @click="open({ action: 'create', disk, area: row.area })"><AppIcon name="plus"/>新建分区</el-button>
-                    </div>
-                  </td>
-                </template>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </template>
-      <p v-else-if="!rows.length" class="no-rows muted">没有可管理的分区或未分配空间</p>
-    </section>
+                  <td data-label="容量">{{ formatBytes(row.size) }}</td>
+                  <template v-if="row.volume">
+                    <td data-label="文件系统">
+                      <span v-if="row.volume.filesystem">{{ row.volume.filesystem === 'xfs' ? 'XFS' : row.volume.filesystem }}</span>
+                      <span v-else-if="row.tone === 'empty'" class="tag warn">未格式化</span>
+                      <span v-else class="muted">—</span>
+                    </td>
+                    <td data-label="挂载位置">
+                      <div>
+                        <template v-for="point in row.volume.mounts" :key="point">
+                          <router-link v-if="point.startsWith('/')" class="mount-link" :title="'打开目录 ' + point" :to="{ path: '/server/files', query: { path: point } }">
+                            <AppIcon name="folder"/><span class="mono">{{ point }}</span>
+                          </router-link>
+                          <span v-else>交换空间</span>
+                        </template>
+                        <span v-if="!row.volume.mounts.length" class="muted">{{ row.volume.filesystem ? '未挂载' : '—' }}</span>
+                        <span v-if="row.volume.configured" class="sub">{{ row.volume.managed ? '开机自动挂载' : '已有挂载配置' }}</span>
+                      </div>
+                    </td>
+                    <td>
+                      <div v-if="row.volume.protection" class="protection"><AppIcon name="lock"/>{{ row.volume.protection }}</div>
+                      <div v-else class="row-act">
+                        <el-button v-if="row.volume.mounts.length && row.volume.actions.includes('unmount')" size="small" :disabled="locked || missing.includes('umount')" @click="open({ action: 'unmount', disk, volume: row.volume })">卸载</el-button>
+                        <el-button v-else-if="row.volume.actions.includes('mount')" size="small" :disabled="locked || missing.includes('mount')" @click="open({ action: 'mount', disk, volume: row.volume })">挂载</el-button>
+                        <el-button v-else-if="row.volume.actions.includes('format')" size="small" :disabled="locked || !diskFilesystems(row.volume.size_bytes, missing).length" @click="open({ action: 'format', disk, volume: row.volume })">格式化</el-button>
+                        <RowMenu v-if="row.menu.length" :items="row.menu" :label="row.name + ' 的更多操作'" :disabled="locked"/>
+                        <span v-if="!row.volume.actions.length" class="muted">仅可查看</span>
+                      </div>
+                    </td>
+                  </template>
+                  <template v-else>
+                    <td colspan="2" class="free-hint">{{ disk.table ? '可用于新建分区' : '首次分区将创建 GPT 分区表' }}</td>
+                    <td>
+                      <div class="row-act">
+                        <el-button size="small" type="primary" :disabled="locked || missing.includes('parted')" @click="open({ action: 'create', disk, area: row.area })"><AppIcon name="plus"/>新建分区</el-button>
+                      </div>
+                    </td>
+                  </template>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <p v-else-if="!rows.length" class="no-rows muted">没有可管理的分区或未分配空间</p>
+      </section>
+    </div>
     <DiskActionDialog v-if="edit" :missing="missing" v-model:open="dialogOpen" :edit="edit" :submitting="submitting" :error="submitError" @submit="submit" @closed="edit = undefined"/>
   </div>
 </template>
 
 <style scoped>
-.disks > :deep(.banner) { position: sticky; top: 12px; z-index: 3; box-shadow: var(--shadow); }
+.disks > :deep(.banner) { box-shadow: var(--shadow); }
 .drive { --map-grey: color-mix(in srgb, var(--muted) 18%, transparent); }
 .drive-head {
   display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center;
@@ -273,7 +275,7 @@ td { padding-block: 13px; height: 61px; }
   .tbl-wrap { border-top: 1px solid var(--line); }
 }
 @media (max-width: 820px) {
-  .disks > :deep(.banner) { top: calc(66px + env(safe-area-inset-top)); }
+  .disks > :deep(.banner) { position: sticky; z-index: 3; top: calc(66px + env(safe-area-inset-top)); }
 }
 @media (max-width: 580px) {
   .disks :deep(.page-head) { position: relative; }

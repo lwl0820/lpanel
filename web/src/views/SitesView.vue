@@ -167,7 +167,7 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
     </PageHeader>
     <ToolInstallNotice feature="sites" @installed="load()"/>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
-    <div :class="{ panel: loading || loadError || !items.length }">
+    <div class="scroll-region" :class="{ panel: loading || loadError || !items.length }">
       <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="sites" title="还没有静态网站" description="指定服务器上的网页目录，或新建网站后再上传文件。" @retry="reload">
         <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>新建网站</el-button></template>
         <p v-if="!visible.length" class="no-match">没有匹配的网站</p>

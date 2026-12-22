@@ -311,7 +311,7 @@ async function bindingDone(result: BindResult) {
       <el-button type="primary" :loading="installingSupervisor" @click="installSupervisor">安装并启动 Supervisor</el-button>
     </div>
 
-    <div :class="{ panel: loading || listError || !entries.length }">
+    <div class="programs" :class="{ panel: loading || listError || !entries.length }">
       <ListState :loading="loading" :error="listError" :empty="!entries.length" icon="terminal" title="还没有程序" description="创建程序后，上传程序文件并设置启动方式。" @retry="load">
         <div v-if="current" class="page">
           <section class="panel">
@@ -444,6 +444,16 @@ dd { font-size: 21px; color: var(--ink); font-weight: 600; overflow-wrap: anywhe
 .program-settings .el-button { margin-top: 14px; }
 .program-dialog-path { background: var(--wash); padding: 12px; margin-top: 12px; border-radius: 8px; }
 summary { cursor: pointer; }
+@media(min-width:821px) {
+  .programs:not(.panel) { display: contents; }
+  .programs > .page { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .programs section { min-height: 0; overflow: auto; }
+  .programs section:first-child { flex: none; max-height: 55%; }
+  .programs section:last-child, .logs { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .programs .panel-h { flex: none; }
+  .programs section:last-child .panel-b { overflow: auto; }
+  .program-log { min-height: 0; height: auto; max-height: none; flex: 1; }
+}
 @media(max-width:680px) {
   .program-metrics { grid-template-columns: 1fr 1fr; }
   .program-metrics div { padding: 12px; }

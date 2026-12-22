@@ -123,7 +123,7 @@ function toggle(entry: SwapEntry) {
       </div>
       <el-progress v-if="status.total_bytes" :stroke-width="9" :percentage="Number((100 * status.used_bytes / status.total_bytes).toFixed(1))" color="var(--cpu)"/>
     </section>
-    <section class="panel">
+    <section class="panel list-panel">
       <div class="panel-h"><h2>交换文件与分区</h2></div>
       <ListState :loading="loading && !status" :error="loadError" :empty="!status?.entries.length" icon="memory" title="暂无交换项" @retry="load">
         <div class="tbl-wrap" :aria-busy="loading">

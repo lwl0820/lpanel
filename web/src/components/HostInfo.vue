@@ -46,4 +46,10 @@ strong { display: block; margin-top: 4px; overflow-wrap: anywhere; }
 dl { display: grid; margin-top: 6px; grid-template-columns: repeat(3,1fr); }
 dl > div { display: flex; flex-direction: column-reverse; }
 dd { color: var(--ink); font-size: 19px; font-weight: 600; }
+@media(min-width:821px) {
+  .art { display: none; }
+  .host-id { background: none; min-height: 0; padding-block: 16px; border-bottom: 1px solid var(--line); }
+  .host-id > div { width: 100%; color: var(--muted); }
+  .host-id h2 { font-size: 17px; }
+}
 </style>

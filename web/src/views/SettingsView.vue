@@ -44,6 +44,11 @@ const tab = computed({
 .settings :deep(.el-tabs__header) { margin-bottom: var(--gap); }
 .settings :deep(.el-tabs__nav-wrap)::after { background: var(--line); height: 1px; }
 .settings :deep(.el-tabs__content) { overflow: visible; }
+@media(min-width:821px) {
+  .settings { min-height: 0; display: flex; flex-direction: column; }
+  .settings :deep(.el-tabs__header) { flex: none; }
+  .settings :deep(.el-tabs__content) { min-height: 0; overflow: auto; }
+}
 @media(max-width:560px) {
   .settings :deep(.el-tabs__item) { font-size: 14px; padding-inline: 9px; }
   .settings :deep(.el-tabs__item .icon) { display: none; }
