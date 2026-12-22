@@ -55,11 +55,19 @@ type monitorCPUCounter struct {
 
 type monitorProcess struct {
 	PID        int      `json:"pid"`
+	StartTicks uint64   `json:"start_ticks"`
 	Name       string   `json:"name"`
+	Executable string   `json:"executable"`
 	CPUPercent *float64 `json:"cpu_percent"`
 	RSSBytes   uint64   `json:"rss_bytes"`
 	ReadBPS    *float64 `json:"read_bps"`
 	WriteBPS   *float64 `json:"write_bps"`
+}
+
+type monitorProcessDetails struct {
+	Executable string   `json:"executable"`
+	Directory  string   `json:"directory"`
+	Argv       []string `json:"argv"`
 }
 
 type monitorProcessCounter struct {
@@ -131,6 +139,21 @@ func (a *App) registerMonitorLive() {
 			return
 		}
 		WriteJSON(w, http.StatusOK, processes)
+	})))
+	a.Mux.Handle(prefix+"/processes/{pid}", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pid, pidErr := strconv.Atoi(r.PathValue("pid"))
+		start, startErr := strconv.ParseUint(r.URL.Query().Get("start_ticks"), 10, 64)
+		if pidErr != nil || pid <= 0 || startErr != nil {
+			WriteError(w, http.StatusBadRequest, "invalid_process", "进程编号或启动时间无效")
+			return
+		}
+		details, ok := readMonitorProcessDetails(pid, start, filepath.Join("/proc", strconv.Itoa(pid)))
+		if !ok {
+			WriteError(w, http.StatusNotFound, "process_unavailable", "该进程已结束或无法访问，请刷新列表后重试。")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		WriteJSON(w, http.StatusOK, details)
 	})))
 }
 
@@ -472,6 +495,14 @@ func readMonitorProcess(pid int, path string) (monitorProcess, monitorProcessCou
 		return monitorProcess{}, monitorProcessCounter{}, false
 	}
 	counter.at = time.Now()
+	process.Executable, _ = dir.Readlink("exe")
+	// comm 最多保留 15 字节。只补全能与可执行文件名对应的前缀，保留自定义进程名。
+	if len(process.Name) == 15 && process.Executable != "" {
+		name := filepath.Base(strings.TrimSuffix(process.Executable, " (deleted)"))
+		if strings.HasPrefix(name, process.Name) {
+			process.Name = name
+		}
+	}
 	if ioStats, err := dir.ReadFile("io"); err == nil {
 		for line := range strings.SplitSeq(string(ioStats), "\n") {
 			name, raw, _ := strings.Cut(line, ":")
@@ -492,6 +523,33 @@ func readMonitorProcess(pid int, path string) (monitorProcess, monitorProcessCou
 	return process, counter, true
 }
 
+func readMonitorProcessDetails(pid int, start uint64, path string) (monitorProcessDetails, bool) {
+	dir, err := os.OpenRoot(path)
+	if err != nil {
+		return monitorProcessDetails{}, false
+	}
+	defer dir.Close()
+	stat, err := dir.ReadFile("stat")
+	if err != nil {
+		return monitorProcessDetails{}, false
+	}
+	process, _, ok := parseMonitorProcessStat(pid, string(stat))
+	if !ok || process.StartTicks != start {
+		return monitorProcessDetails{}, false
+	}
+	var details monitorProcessDetails
+	details.Executable, _ = dir.Readlink("exe")
+	details.Directory, _ = dir.Readlink("cwd")
+	if cmdline, err := dir.ReadFile("cmdline"); err == nil {
+		details.Argv = []string{}
+		if len(cmdline) > 0 {
+			// 只去掉最后一个终止符，保留空参数和参数内的空格。
+			details.Argv = strings.Split(strings.TrimSuffix(string(cmdline), "\x00"), "\x00")
+		}
+	}
+	return details, true
+}
+
 func parseMonitorProcessStat(pid int, stat string) (monitorProcess, monitorProcessCounter, bool) {
 	// 进程名可以包含空格和右括号，从最后一个右括号开始取剩余字段。
 	_, rest, open := strings.Cut(stat, " (")
@@ -508,7 +566,7 @@ func parseMonitorProcessStat(pid int, stat string) (monitorProcess, monitorProce
 	if userErr != nil || systemErr != nil || startErr != nil || rssErr != nil {
 		return monitorProcess{}, monitorProcessCounter{}, false
 	}
-	return monitorProcess{PID: pid, Name: name, RSSBytes: uint64(max(0, rss)) * uint64(os.Getpagesize())},
+	return monitorProcess{PID: pid, StartTicks: start, Name: name, RSSBytes: uint64(max(0, rss)) * uint64(os.Getpagesize())},
 		monitorProcessCounter{startTicks: start, cpuTicks: user + system}, true
 }
 

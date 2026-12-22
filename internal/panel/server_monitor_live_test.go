@@ -2,6 +2,7 @@ package panel
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -111,9 +112,39 @@ func TestServerMonitorLiveProcessRates(t *testing.T) {
 	}
 }
 
+func TestServerMonitorLiveProcessDetails(t *testing.T) {
+	dir := t.TempDir()
+	const exe = "/opt/my app/long-process-name"
+	for link, target := range map[string]string{"exe": exe, "cwd": "/srv/my app"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const stat = "42 (%s) S 1 2 3 4 5 6 7 8 9 10 90 10 0 0 20 0 1 0 132 4444 9"
+	for comm, want := range map[string]string{"long-process-na": "long-process-name", "custom-worker-1": "custom-worker-1"} {
+		if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(fmt.Sprintf(stat, comm)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		process, _, ok := readMonitorProcess(42, dir)
+		if !ok || process.Name != want || process.Executable != exe || process.StartTicks != 132 {
+			t.Fatalf("进程名或路径不符：%+v", process)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte("demo\x00--path\x00/srv/my app\x00\x00"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	details, ok := readMonitorProcessDetails(42, 132, dir)
+	if !ok || details.Executable != exe || details.Directory != "/srv/my app" || !slices.Equal(details.Argv, []string{"demo", "--path", "/srv/my app", ""}) {
+		t.Fatalf("进程路径或参数边界不符：%+v", details)
+	}
+	if _, ok := readMonitorProcessDetails(42, 131, dir); ok {
+		t.Fatal("旧采样不应读到复用同一 PID 的新进程参数")
+	}
+}
+
 func TestServerMonitorLiveReopen(t *testing.T) {
 	a, _ := testApp(t)
-	for _, path := range []string{"/summary", "/disks", "/processes"} {
+	for _, path := range []string{"/summary", "/disks", "/processes", "/processes/1?start_ticks=1"} {
 		w := call(a, http.MethodGet, "/api/v1/server/monitor"+path, "", nil)
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("未登录访问 %s 返回 %d", path, w.Code)
@@ -164,6 +195,12 @@ func TestServerMonitorLiveReopen(t *testing.T) {
 		t.Fatalf("无法读取当前进程：%v", err)
 	}
 	process := processes.Processes[index]
+	path := fmt.Sprintf("/api/v1/server/monitor/processes/%d?start_ticks=%d", process.PID, process.StartTicks)
+	w = call(a, http.MethodGet, path, "", login.Result().Cookies()[0])
+	var details monitorProcessDetails
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &details) != nil || details.Executable == "" || !slices.Equal(details.Argv, os.Args) {
+		t.Fatal("未能查询当前测试进程的路径和完整命令行")
+	}
 	if process.CPUPercent != nil || process.ReadBPS != nil || process.WriteBPS != nil {
 		t.Fatalf("复开后首个样本的进程速率应为空：%+v", process)
 	}
