@@ -5,6 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import type { IconName } from '../icons'
 import AppIcon from './AppIcon.vue'
 import ThemeButton from './ThemeButton.vue'
+import { nodeID } from '../api'
+import NodeSwitcher from './NodeSwitcher.vue'
 
 defineProps<{ username: string }>()
 defineEmits<{ logout: [] }>()
@@ -13,6 +15,7 @@ const router = useRouter()
 const groups: { name: string; links: { to: string; label: string; icon: IconName; keywords: string }[] }[] = [
   { name: '', links: [
     { to: '/', label: '概览', icon: 'overview', keywords: '首页 待办 服务器监控 资源历史 资源趋势 磁盘 cpu 内存 负载 monitor' },
+    { to: '/nodes', label: '节点管理', icon: 'server', keywords: '主面板 从面板 服务器 安装 命令 批量 升级 hub agent' },
     { to: '/server/processes', label: '实时进程', icon: 'process', keywords: 'pid' },
     { to: '/server/files', label: '文件管理', icon: 'folder', keywords: '目录 上传' },
   ] },
@@ -139,7 +142,10 @@ watch(() => route.path, async () => {
         </div>
       </div>
     </component>
-    <main id="workspace-main" ref="content" class="content" tabindex="-1"><slot/></main>
+    <main id="workspace-main" ref="content" class="content" :class="{ remote: nodeID }" tabindex="-1">
+      <NodeSwitcher v-if="nodeID"/>
+      <slot/>
+    </main>
     <el-dialog v-model="searching" title="查找页面" class="jump-dialog" width="520px" top="12vh" destroy-on-close @opened="input?.focus()">
       <div class="query-field">
         <AppIcon name="search"/>
@@ -193,11 +199,14 @@ kbd { margin-left: auto; background: var(--surface); font: 12px/1.6 var(--font);
 .avatar { border-radius: 50%; background: #153f3b; color: #dcfff4; font-size: 15px; width: 32px; height: 32px; display: grid; place-items: center; flex: none; }
 .content { margin-left: var(--nav-width); padding: 32px clamp(24px,3vw,60px) 48px; outline: none; }
 .content > :deep(*) { max-width: 1512px; margin-inline: auto; }
+.remote { display: flex; flex-direction: column; gap: 14px; }
+.remote > :deep(*) { width: 100%; }
 .destinations { max-height: 46vh; overflow: auto; margin-top: 14px; }
 .destinations .icon + .icon { margin-left: auto; }
 .destinations p { padding: 16px 0; text-align: center; }
 @media(min-width:821px) {
   .content { height: 100dvh; padding-block: clamp(14px, 3vh, 32px); }
+  .content.remote > :deep(.page) { flex: 1; min-height: 0; height: auto; }
   .compact { --nav-width: 74px; }
   .compact .rail-top { height: auto; display: grid; padding: 18px 0 8px; justify-content: center; gap: 10px; }
   .compact :is(.rail span,kbd,.avatar,.nav-group h2,.nav-link::after) { display: none; }
@@ -206,7 +215,7 @@ kbd { margin-left: auto; background: var(--surface); font: 12px/1.6 var(--font);
   .compact .profile { flex-direction: column; gap: 4px; }
   .compact .profile button + button { margin: 0; }
 }
-@media(max-height:880px) and (min-width:821px) {
+@media(max-height:948px) and (min-width:821px) {
   .rail-top { height: 64px; }
   .jump { margin-bottom: 10px; }
   .nav-link { min-height: 35px; }

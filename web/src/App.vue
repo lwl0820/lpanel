@@ -6,6 +6,7 @@ import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import { APIError, auth, type LoginCaptcha, type User } from './api'
 import { errorText } from './format'
 import { LOGIN_TITLE, pageTitle } from './router'
+import { activeNode } from './nodes-api'
 import AppIcon from './components/AppIcon.vue'
 import LoginCard from './components/LoginCard.vue'
 import WorkspaceShell from './components/WorkspaceShell.vue'
@@ -19,7 +20,10 @@ const captcha = ref<LoginCaptcha>({ required: false })
 const captchaAnswer = ref('')
 const captchaLoading = ref(false)
 const captchaError = ref('')
-watchEffect(() => { document.title = user.value ? pageTitle(route) : LOGIN_TITLE })
+watchEffect(() => {
+  const prefix = activeNode.value ? `${activeNode.value.name} · ` : ''
+  document.title = user.value ? prefix + pageTitle(route) : LOGIN_TITLE
+})
 onMounted(async () => {
   try {
     const currentUser = await auth.me()

@@ -54,6 +54,14 @@ func (a *App) registerServerFileUploads() {
 	}
 }
 
+func uploadSession(r *http.Request) string {
+	if r.Context().Value(agentRequestKey{}) != nil {
+		return "hub:" + r.Header.Get("X-LPanel-Upload-Session")
+	}
+	cookie, _ := r.Cookie("lpanel_session")
+	return cookie.Value
+}
+
 func (uploads *serverFileUploads) create(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Path string `json:"path"`
@@ -112,9 +120,8 @@ func (uploads *serverFileUploads) create(w http.ResponseWriter, r *http.Request)
 		writeServerFileError(w, err, "开始上传")
 		return
 	}
-	cookie, _ := r.Cookie("lpanel_session")
 	upload := &serverFileUpload{
-		dir: dir, staging: staging, file: os.NewFile(uintptr(fd), temporary), session: cookie.Value,
+		dir: dir, staging: staging, file: os.NewFile(uintptr(fd), temporary), session: uploadSession(r),
 		id: id, target: target, temporary: temporary, size: *input.Size,
 		expires: time.Now().Add(serverFileUploadIdle),
 	}
@@ -146,8 +153,7 @@ func (uploads *serverFileUploads) lock(w http.ResponseWriter, r *http.Request) *
 	uploads.mu.Lock()
 	upload := uploads.items[r.PathValue("id")]
 	uploads.mu.Unlock()
-	cookie, _ := r.Cookie("lpanel_session")
-	if upload != nil && upload.session == cookie.Value {
+	if upload != nil && upload.session == uploadSession(r) {
 		upload.mu.Lock()
 		if upload.dir != nil {
 			return upload

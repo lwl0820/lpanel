@@ -14,16 +14,24 @@ async function requestEndpoint<T>(endpoint: string, options: RequestInit = {}): 
   if (!response.ok) throw new APIError(response.status, body.error?.code ?? 'request_failed', body.error?.message ?? '请求失败，请重试')
   return body as T
 }
+// 每个标签页由地址决定目标，切换服务器时整页打开，避免沿用上一台机器的表单和轮询。
+export const nodeID = typeof window === 'undefined' ? '' : window.location.pathname.match(/^\/node\/([A-Za-z0-9_-]+)(?:\/|$)/)?.[1] ?? ''
+export function apiURL(path: string) {
+  return nodeID ? `/api/v1/nodes/${nodeID}/proxy${path}` : `/api/v1${path}`
+}
 export function request<T>(path: string, options?: RequestInit): Promise<T> {
+  return requestEndpoint<T>(apiURL(path), options)
+}
+export function hubRequest<T>(path: string, options?: RequestInit): Promise<T> {
   return requestEndpoint<T>(`/api/v1${path}`, options)
 }
 export const auth = {
-  me: () => request<User>('/auth/me'),
+  me: () => hubRequest<User>('/auth/me'),
   login: (username: string, password: string, loginPath?: string, captcha?: string) => requestEndpoint<User>(loginPath || '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password, captcha }) }),
   captcha: (loginPath: string, refresh = false) => {
     const endpoint = loginPath ? `${loginPath}?captcha=1` : '/api/v1/auth/captcha'
     const refreshQuery = refresh ? (loginPath ? '&refresh=1' : '?refresh=1') : ''
     return requestEndpoint<LoginCaptcha>(endpoint + refreshQuery, { cache: 'no-store' })
   },
-  logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+  logout: () => hubRequest<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
 }

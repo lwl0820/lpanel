@@ -4,12 +4,13 @@
 适用于 Go 模块接入、登录 API、SQLite 与外部命令。以下约定来自 cmd/lpanel/main.go 和 internal/panel/{app,config,auth,operations}.go 的实际代码。
 
 ## 2. 签名
-- Open(root, version string) (*App, error) 创建 SQLite 和 HTTP 路由；Close 关闭数据库。
+- Open(root, version string) (*App, error) 创建 SQLite 和 HTTP 路由。Close 断开在线节点，保存上次在线时间并关闭数据库。
 - App 暴露 Root、Config、Version、DB、Mux、Command，业务模块在同一 panel 包内接入。
 - RequireAuth(next http.Handler) http.Handler 包装需要登录的接口。
 - StartOperation(kind string, run func(context.Context) (string, error)) (Operation, error) 执行并保存长操作。
 - `lpanel init --root <目录> --username <账号> --port <端口> --listen <回环地址> --repository <owner/repo> [--login-path <路径>]` 从标准输入读取密码。`serve` 和 `version` 为独立子命令。
 - 已安装程序提供 `lpanel manage username <用户名>`、`lpanel manage password` 和 `lpanel manage access [--host <域名或IP或auto>] [--port <端口>] [--login-path <路径>] [--https <on或off>] [--agree-tos]`。管理命令可在子命令后指定 `--root <目录>`，默认为 `/opt/lpanel`。 [安装和命令说明](../../../docs/install.md#在服务器终端管理面板)
+- `lpanel agent join --hub <主面板地址>` 和 `lpanel agent leave` 管理本机到[主面板的连接](./nodes.md)。主面板验证浏览器会话，从节点在主动建立的连接上处理管理请求。三个接入入口使用独立的凭据。
 - 已登录的 `GET /api/v1/system/access` 读取包含 `login_path` 的配置。`PUT /api/v1/system/access/login-path` 接收 `{"login_path":"/abcdef"}` 并返回保存后的完整配置。
 
 ## 3. 请求、响应与环境

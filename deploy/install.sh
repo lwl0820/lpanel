@@ -8,19 +8,20 @@ ask() {
   printf -v "$target" '%s' "${answer:-$default}"
 }
 # 按变量是否设置区分省略参数和显式空值。
-unset repository archive username password panel_port domain login_path auto_cert agree_tos email acme_provider acme_eab_file eab_kid eab_hmac_key
+unset repository archive username password panel_port domain login_path auto_cert agree_tos email acme_provider acme_eab_file eab_kid eab_hmac_key hub join_code generated_password
 archive_requested=n
 while (($#)); do
   case "$1" in
-    --repository|--archive|--username|--password|--port|--domain|--login-path|--auto-cert|--email|--acme-provider|--acme-eab-file)
+    --repository|--archive|--username|--password|--port|--domain|--login-path|--auto-cert|--email|--acme-provider|--acme-eab-file|--hub)
       if (($# < 2)) || [[ "$2" == --* ]]; then
-        [[ -t 0 ]] || fail "$1 缺少参数值"
+        [[ -t 0 && "$1" != --hub ]] || fail "$1 缺少参数值"
         if [[ "$1" == --archive ]]; then archive_requested=y; fi
         shift
         continue
       fi
       case "$1" in
         --repository) repository="$2" ;;
+        --hub) hub="$2" ;;
         --archive) archive="$2" ;;
         --username) username="$2" ;;
         --password) password="$2" ;;
@@ -40,6 +41,7 @@ while (($#)); do
 用法：sudo bash install.sh [选项]
 
   --repository <账号/仓库>  指定 GitHub 发布仓库
+  --hub <主面板地址>        安装或接入从节点，从标准输入读取一次性接入码
   --archive <发行包路径>    使用本地发行包
   --username <账号>         管理员账号
   --password <密码>         管理员密码。以 -- 开头时使用 --password=<密码>
@@ -62,6 +64,36 @@ HELP
 done
 [[ "$EUID" == 0 ]] || fail '请使用 root 或 sudo 执行'
 root=/opt/lpanel
+check_agent_support() {
+  local help
+  help="$("$1" agent --help 2>&1 || true)"
+  [[ "$help" == *'agent join --hub'* ]] || fail '当前版本不支持节点接入，请使用支持节点管理的发行包'
+}
+connect_agent() {
+  printf '%s\n' "$join_code" | "$root/current/lpanel" agent join --root "$root" --hub "$hub" ||
+    fail '接入失败，已保留本机面板。请检查主面板地址并重新生成安装命令'
+  unset join_code
+  systemctl restart lpanel.service
+  systemctl is-active --quiet lpanel.service || fail '面板服务未正常启动，请检查 lpanel.service 日志'
+  echo '已登记从节点。请在主面板的「节点管理」查看连接状态。'
+}
+if [[ -v hub ]]; then
+  [[ -n "$hub" ]] || fail '请提供主面板地址'
+  IFS= read -r -s join_code && [[ -n "$join_code" ]] || fail '请通过标准输入提供一次性接入码'
+  if [[ -e "$root/data/config.json" ]]; then
+    check_agent_support "$root/current/lpanel"
+    connect_agent
+    exit 0
+  fi
+  username="${username-admin}"
+  if [[ ! -v password ]]; then
+    password="$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"
+    generated_password=y
+  fi
+  panel_port="${panel_port-8443}"
+  domain="${domain-}"
+  login_path="${login_path-}"
+fi
 [[ ! -e "$root/data/config.json" ]] || fail '检测到已有安装，保留账号和数据；请登录面板使用版本升级功能'
 [[ -f /etc/os-release ]] || fail '无法识别操作系统'
 . /etc/os-release
@@ -247,6 +279,7 @@ for file in lpanel web/index.html deploy/lpanel.service deploy/lpanel-renew.serv
 done
 chmod 755 "$work/release/lpanel"
 [[ "$("$work/release/lpanel" version)" == "$version" ]] || fail '程序版本与发行标签不一致'
+if [[ -v hub ]]; then check_agent_support "$work/release/lpanel"; fi
 init_args=(init --root "$root" --username "$username" --port "$panel_port" --listen 127.0.0.1:18080 --repository "$repository")
 if [[ -n "$login_path" ]]; then
   init_help="$("$work/release/lpanel" init --help 2>&1 || true)"
@@ -283,8 +316,10 @@ install -m 0644 "$root/current/deploy/lpanel-renew.timer" /etc/systemd/system/lp
 # 只移除本次新装 Nginx 的默认站点链接，不触碰既有用户配置。
 rm -f /etc/nginx/sites-enabled/default
 systemctl daemon-reload
-systemctl enable --now nginx.service lpanel.service
+systemctl enable --now nginx.service
+# 先完成代理配置，再启动面板，避免两个进程同时初始化数据库。
 "$root/current/lpanel" setup-nginx --root "$root"
+systemctl enable --now lpanel.service
 systemctl enable --now lpanel-renew.timer
 server_address="$(hostname -I | awk '{print $1}')"; server_address="${server_address:-服务器地址}"
 [[ "$server_address" != *:* ]] || server_address="[$server_address]"
@@ -345,3 +380,9 @@ else
   echo "无法创建命令链接 $command_link，可使用 $command_target。" >&2
 fi
 [[ "$certificate_failed" != y ]] || echo '证书未启用，HTTP 安装已完成，HTTPS 仍需重试。'
+if [[ -v hub ]]; then
+  if [[ -v generated_password ]]; then
+    echo "已为本机账号 $username 生成随机密码。如需直接登录，请在本机运行 lpanel manage password 设置新密码。"
+  fi
+  connect_agent
+fi

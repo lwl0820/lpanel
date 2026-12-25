@@ -99,24 +99,32 @@ const (
 	monitorLiveMaxGap = 30 * time.Second
 )
 
+func (state *monitorLiveState) summary() (*monitorSummary, error) {
+	sample, err := state.readSample()
+	if err != nil {
+		return nil, err
+	}
+	summary := &monitorSummary{
+		At: sample.At, CPUPercent: sample.CPUPercent, LoadAverage: sample.LoadAverage,
+		CPUModel: sample.cpuModel, CPULogicalCount: len(sample.cpuIDs), CPUCoreCount: sample.cpuCoreCount,
+		MemoryUsedBytes: sample.MemoryUsedBytes, MemoryTotalBytes: sample.MemoryTotalBytes,
+	}
+	for _, disk := range sample.Disks {
+		if disk.Mount == "/" {
+			summary.RootDisk = new(disk)
+			break
+		}
+	}
+	return summary, nil
+}
+
 func (a *App) registerMonitorLive() {
 	const prefix = "GET /api/v1/server/monitor"
 	a.Mux.Handle(prefix+"/summary", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sample, err := a.monitorLive.readSample()
+		summary, err := a.monitorLive.summary()
 		if err != nil {
 			WriteError(w, http.StatusServiceUnavailable, "monitor_unavailable", "暂时无法读取服务器状态")
 			return
-		}
-		summary := monitorSummary{
-			At: sample.At, CPUPercent: sample.CPUPercent, LoadAverage: sample.LoadAverage,
-			CPUModel: sample.cpuModel, CPULogicalCount: len(sample.cpuIDs), CPUCoreCount: sample.cpuCoreCount,
-			MemoryUsedBytes: sample.MemoryUsedBytes, MemoryTotalBytes: sample.MemoryTotalBytes,
-		}
-		for _, disk := range sample.Disks {
-			if disk.Mount == "/" {
-				summary.RootDisk = new(disk)
-				break
-			}
 		}
 		WriteJSON(w, http.StatusOK, summary)
 	})))

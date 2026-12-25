@@ -444,7 +444,7 @@ func (a *App) nginxCapabilities(ctx context.Context) (clientAddr string, http2Mo
 
 const (
 	managedNginxHeader    = "# 本文件由 LPanel 管理\n"
-	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：4\n"
+	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：5\n"
 )
 
 func readManagedNginxConfig(path string) ([]byte, error) {
@@ -540,6 +540,9 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, clientA
 		out.WriteString(acme)
 		switch b.Kind {
 		case "panel":
+			fmt.Fprintf(&out, "location = %s { proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $lpanel_connection_upgrade; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", agentConnectPath, proxy)
+			// 节点代理同时承载分片上传、项目压缩包和实时日志。
+			fmt.Fprintf(&out, "location ~ ^/api/v1/nodes/[^/]+/proxy/ { client_max_body_size 0; proxy_request_buffering off; proxy_buffering off; proxy_http_version 1.1; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", proxy)
 			// 同源校验需要外部端口；正文上限与文本文件管理一致。
 			fmt.Fprintf(&out, "location = %s { client_max_body_size 7m; proxy_pass http://%s; proxy_set_header Host $http_host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 1; proxy_set_header X-LPanel-Redirect \"\"; }\n", mcpPath, config.Listen)
 			// 只有启用操作消费实际入口地址。老代理一律覆盖 Host 为不带端口的 $host。

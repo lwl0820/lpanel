@@ -29,7 +29,8 @@
 - `GET /api/v1/acme/accounts` 返回 `accounts`、`providers` 和 `default_account_id`。在该路径通过 POST 新增账户，通过 PUT 或 DELETE 操作 `/{id}` 下的账户。输入使用 `name`、`provider`、`email`、`agree_tos` 和可选的 `eab_kid`、`eab_hmac_key`。账户响应包含 `provider_name` 与 `needs_eab`。
 - UpgradeWorker(ctx, root, version, operationID, releaseDir) 在独立 systemd service 中执行版本切换。
 - CLI 支持 `setup-nginx --root`、`bind-panel --root --domain`、`renew --root`。绑定时可用 `--auto-cert`、`--agree-tos`、`--email`、`--acme-provider`、`--acme-eab-file` 和兼容的 `--acme-server`。内部升级调用 `upgrade-worker`。
-- 安装入口 `sudo bash deploy/install.sh [选项]` 支持 `--repository`、`--archive`、`--username`、`--password`、`--port`、`--login-path`、`--domain`、`--auto-cert`、`--agree-tos`、`--email`、`--acme-provider` 和 `--acme-eab-file`。 [参数详情](../../../docs/install.md#命令行参数)
+- 安装入口 `sudo bash deploy/install.sh [选项]` 支持 `--repository`、`--archive`、`--hub`、`--username`、`--password`、`--port`、`--login-path`、`--domain`、`--auto-cert`、`--agree-tos`、`--email`、`--acme-provider` 和 `--acme-eab-file`。[参数详情](../../../docs/install.md#命令行参数)
+- [接入从节点](./nodes.md)使用 `--hub` 并通过标准输入提供接入码。新装时先确认发行包支持 `agent join`，已有安装仅登记连接并重启，不重新初始化。常规安装仍拒绝覆盖。
 - 官方安装布局的卸载入口为 `sudo bash deploy/uninstall.sh`。脚本从终端询问是否清理 Compose 项目，并单独读取最终确认。
 
 程序的 `GET /api/v1/programs` 返回 `programs` 和 `dependency_error`。Supervisor 不可用时仍可使用面板的其他功能。详情的 `/runtime` 读取主进程的 PID、CPU 百分比、常驻内存字节数、TCP 连接数及当前监听地址端口。缺少前一次 CPU 读数时返回 null。

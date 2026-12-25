@@ -1,4 +1,4 @@
-import { request } from './api'
+import { apiURL, request } from './api'
 
 export interface ServerFileEntry {
   name: string
@@ -24,7 +24,7 @@ type WriteResult = { ok: true }
 export const serverFiles = {
   list: (path: string) => request<ServerDirectory>(atPath('/list', path)),
   size: (path: string) => request<{ size: number }>(atPath('/size', path)),
-  downloadURL: (path: string) => `/api/v1${atPath('/download', path)}`,
+  downloadURL: (path: string) => apiURL(atPath('/download', path)),
   text: (path: string) => request<{ text: string }>(atPath('/text', path)),
   saveText: (path: string, text: string) => request<WriteResult>(atPath('/text', path), { method: 'PUT', body: JSON.stringify({ text }) }),
   upload: (path: string, file: File) => request<WriteResult>(atPath('/upload', path), { method: 'PUT', body: file, headers: { 'Content-Type': 'application/octet-stream' } }),

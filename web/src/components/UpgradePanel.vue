@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElSwitch, ElMessage, ElMessageBox } from 'element-plus'
 import { upgrades, type UpgradeState } from '../upgrade-api'
-import type { Operation } from '../api'
+import { nodeID, type Operation } from '../api'
 import { errorText, formatTime } from '../format'
 import AppIcon from './AppIcon.vue'
 // 升级期间面板会重启，请求失败表示正在重连而不是出错，所以不用 waitOperation：
@@ -13,6 +13,7 @@ const loading = ref(true)
 const error = ref('')
 const pending = ref<'' | 'save' | 'auto-update' | 'check' | 'install'>('')
 const operation = ref<Operation | null>(null)
+const storageKey = nodeID ? `lpanel-upgrade-${nodeID}` : 'lpanel-upgrade'
 const reconnecting = ref(false)
 let timer: ReturnType<typeof setTimeout> | undefined
 let active = true
@@ -23,7 +24,7 @@ async function load() {
 }
 onMounted(async () => {
   await load()
-  const id = sessionStorage.getItem('lpanel-upgrade')
+  const id = sessionStorage.getItem(storageKey)
   if (id) void poll(id)
 })
 onUnmounted(() => { active = false; if (timer) clearTimeout(timer) })
@@ -52,13 +53,13 @@ async function install() {
   if (!state.value) return
   try { await ElMessageBox.confirm('升级期间面板会重启并短暂断开连接，已部署的容器和网站不受影响。', `升级到 ${state.value.latest}`, { type: 'warning', confirmButtonText: '开始升级', cancelButtonText: '取消' }) } catch { return }
   pending.value = 'install'; error.value = ''
-  try { operation.value = await upgrades.install(); sessionStorage.setItem('lpanel-upgrade', operation.value.id); void poll(operation.value.id) } catch (e) { error.value = errorText(e, '启动升级失败') } finally { pending.value = '' }
+  try { operation.value = await upgrades.install(); sessionStorage.setItem(storageKey, operation.value.id); void poll(operation.value.id) } catch (e) { error.value = errorText(e, '启动升级失败') } finally { pending.value = '' }
 }
 async function poll(id: string) {
   if (!active) return
   try {
     operation.value = await upgrades.operation(id); reconnecting.value = false
-    if (operation.value.status === 'success' || operation.value.status === 'failed') { sessionStorage.removeItem('lpanel-upgrade'); await load(); return }
+    if (operation.value.status === 'success' || operation.value.status === 'failed') { sessionStorage.removeItem(storageKey); await load(); return }
   } catch { reconnecting.value = true }
   if (active) timer = setTimeout(() => { void poll(id) }, 3000)
 }

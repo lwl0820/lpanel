@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { MonitorSummary } from '../server-monitor-api'
+import { activeNode, currentHost } from '../nodes-api'
 import ServerStack from './ServerStack.vue'
 defineProps<{ data?: MonitorSummary }>()
-const host = window.location.hostname
 </script>
 
 <template>
@@ -10,7 +10,7 @@ const host = window.location.hostname
     <div class="host-id">
       <div>
         <p>当前主机</p>
-        <h2>{{ host }}</h2>
+        <h2>{{ activeNode?.hostname || currentHost() || '—' }}</h2>
         <slot/>
       </div>
       <ServerStack class="art"/>

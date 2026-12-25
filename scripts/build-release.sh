@@ -20,7 +20,7 @@ for architecture in amd64 arm64; do
   mkdir -p "$stage/web" "$stage/deploy"
   CGO_ENABLED=0 GOOS=linux GOARCH="$architecture" go build -trimpath -ldflags "-s -w -X main.version=$version" -o "$stage/lpanel" ./cmd/lpanel
   cp -R web/dist/. "$stage/web/"
-  if [[ -d deploy ]]; then cp -R deploy/. "$stage/deploy/"; fi
+  cp deploy/*.sh deploy/*.service deploy/*.timer "$stage/deploy/"
   name="lpanel_${version}_linux_${architecture}.tar.gz"
   tar -czf ".tmp/releases/$name" -C "$stage" lpanel web deploy
   (cd .tmp/releases && sha256sum "$name" > "$name.sha256")

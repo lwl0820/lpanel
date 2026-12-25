@@ -6,8 +6,9 @@ export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fal
   const error = ref('')
   const loading = ref(true)
   const paused = ref(false)
+  const revision = ref(0)
 
-  watch(paused, (stopped, _, onCleanup) => {
+  watch([paused, revision], ([stopped], _, onCleanup) => {
     if (stopped) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -19,8 +20,10 @@ export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fal
       } catch (e) {
         if (!controller.signal.aborted) error.value = errorText(e, fallback)
       } finally {
-        loading.value = false
-        if (!controller.signal.aborted) timer = setTimeout(refresh, 5000)
+        if (!controller.signal.aborted) {
+          loading.value = false
+          timer = setTimeout(refresh, 5000)
+        }
       }
     }
 
@@ -30,5 +33,5 @@ export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fal
       clearTimeout(timer)
     })
   }, { immediate: true })
-  return { data, error, loading, paused }
+  return { data, error, loading, paused, refresh: () => { loading.value = true; revision.value++ } }
 }

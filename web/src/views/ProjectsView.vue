@@ -7,6 +7,7 @@ import {
 } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { projects, type ContainerAction, type Project, type ProjectContainer, type ProjectPort, type ProjectSaveResult } from '../projects-api'
+import { apiURL } from '../api'
 import { domains, type Binding } from '../domain-api'
 import { useOperation } from '../useOperation'
 import { errorText, formatTime } from '../format'
@@ -457,7 +458,7 @@ watch(() => route.query.new, (value) => {
     </div>
   </div>
   <el-dialog v-model="importOpen" title="导入项目" width="min(520px, calc(100vw - 32px))" append-to-body destroy-on-close :close-on-click-modal="false" :close-on-press-escape="!importing" :show-close="!importing">
-    <form id="project-import" action="/api/v1/projects/import" method="post" class="project-import" @submit.prevent="importProject">
+    <form id="project-import" :action="apiURL('/projects/import')" method="post" class="project-import" @submit.prevent="importProject">
       <label for="project-archive">项目压缩包</label>
       <input id="project-archive" ref="archiveInput" name="archive" type="file" accept=".zip,application/zip" required :disabled="importing" aria-describedby="project-import-help" @change="importError = ''"/>
       <p id="project-import-help" class="muted">选择面板导出的 ZIP 文件。导入成功后会自动部署。</p>

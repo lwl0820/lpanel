@@ -47,3 +47,27 @@ test('网络中断转换为中文错误', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
   await expect(request('/auth/me')).rejects.toEqual(new APIError(0, 'network_error', '无法连接服务器，请检查网络后重试'))
 })
+
+test('进入从节点后，业务请求、附件和日志都随节点切换，登录和节点列表仍由主面板处理', async () => {
+  vi.resetModules()
+  vi.stubGlobal('window', { location: { pathname: '/node/TEST234/server/files', hostname: 'hub.example' } })
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({})))
+  vi.stubGlobal('fetch', fetch)
+  const { auth, request } = await import('./api')
+  const { nodes } = await import('./nodes-api')
+  const { serverFiles } = await import('./server-files-api')
+  const { projects } = await import('./projects-api')
+  const { programs } = await import('./programs-api')
+  await auth.me()
+  await nodes.list(new AbortController().signal)
+  await request('/server/monitor/summary')
+  await projects.operation('op')
+  await auth.logout()
+  const base = '/api/v1/nodes/TEST234/proxy'
+  expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/auth/me', '/api/v1/nodes', base + '/server/monitor/summary', base + '/operations/op', '/api/v1/auth/logout',
+  ])
+  expect(serverFiles.downloadURL('/a&b')).toBe(base + '/server/files/download?path=%2Fa%26b')
+  expect(projects.exportURL('a')).toBe(base + '/projects/a/export')
+  expect(programs.logsURL('b')).toBe(base + '/programs/b/logs/stream')
+})

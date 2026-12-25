@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElSwitch, ElMessage } from 'element-plus'
 import { mcp, type MCPSettings, type MCPToken } from '../mcp-api'
+import { nodeID } from '../api'
+import { domains, panelLoginURL, type Access } from '../domain-api'
 import { errorText } from '../format'
 import ListState from './ListState.vue'
 import AppIcon from './AppIcon.vue'
@@ -18,12 +20,17 @@ const revokeDialog = useTemplateRef('revokeDialog')
 const switchId = useId()
 const nameHintId = useId()
 const revokeTitleId = useId()
-const endpoint = computed(() => settings.value ? new window.URL(settings.value.path, window.location.origin).href : '')
+const access = ref<Access>()
+const endpoint = computed(() => {
+  const base = access.value ? panelLoginURL(access.value) : window.location.origin
+  return settings.value && base ? new window.URL(settings.value.path, base).href : ''
+})
 
 async function load() {
   loading.value = true
   loadError.value = ''
   try {
+    if (nodeID) access.value = await domains.access()
     settings.value = await mcp.settings()
   } catch (e) {
     loadError.value = errorText(e, '读取 MCP 设置失败')

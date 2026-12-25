@@ -53,6 +53,10 @@ func TestPanelProxyTemplateUpgrade(t *testing.T) {
 	if !strings.Contains(string(data), programLogStreamLocation+" proxy_buffering off;") {
 		t.Fatal("日志跟踪的代理规则应关闭缓冲")
 	}
+	if !strings.Contains(string(data), "location = "+agentConnectPath+" { proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade;") ||
+		!strings.Contains(string(data), "location ~ ^/api/v1/nodes/[^/]+/proxy/ { client_max_body_size 0; proxy_request_buffering off; proxy_buffering off;") {
+		t.Fatal("节点接入需要 WebSocket，代理节点请求应支持大文件和实时日志")
+	}
 	if !strings.Contains(string(data), "location = "+mcpPath+" { client_max_body_size 7m; proxy_pass http://"+a.Config.Listen+"; proxy_set_header Host $http_host;") {
 		t.Fatal("MCP 文本编辑须经过面板代理，并保留客户端访问端口")
 	}

@@ -1,4 +1,4 @@
-import { request, type Operation } from './api'
+import { apiURL, request, type Operation } from './api'
 import type { BindingResult } from './domain-api'
 export interface Project { id: string; name: string; compose?: string; environment?: string; custom_ports?: number[]; updated_at: string; directory?: string; legacy_directory: boolean }
 export interface ProjectInput { id?: string; name: string; compose: string; environment: string; custom_ports?: number[] }
@@ -24,7 +24,7 @@ export const projects = {
  get: (id: string) => request<Project>(`/projects/${id}`),
  create: (input: ProjectInput) => request<ProjectSaveResult>('/projects', { method: 'POST', body: JSON.stringify(input) }),
  update: (id: string, input: ProjectInput) => request<ProjectSaveResult>(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
- exportURL: (id: string) => `/api/v1/projects/${encodeURIComponent(id)}/export`,
+ exportURL: (id: string) => apiURL(`/projects/${encodeURIComponent(id)}/export`),
  importArchive: (file: File) => request<ProjectSaveResult>('/projects/import', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file }),
  scan: (input: ProjectInput) => request<ProjectPort[]>('/projects/scan', { method: 'POST', body: JSON.stringify(input) }),
  action: (id: string, action: string, removeFiles = false) => request<Operation>(`/projects/${id}/actions/${action}${removeFiles ? '?remove_files=true' : ''}`, { method: 'POST' }),

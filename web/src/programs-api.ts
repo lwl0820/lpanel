@@ -1,4 +1,4 @@
-import { request, type Operation } from './api'
+import { apiURL, request, type Operation } from './api'
 
 export interface Program {
   id: string
@@ -36,5 +36,5 @@ export const programs = {
   copy: (id: string, name: string) => request<{ program: Program; skipped_links: number }>(`${path(id)}/copy`, { method: 'POST', body: JSON.stringify({ name }) }),
   remove: (id: string, removeFiles: boolean) => request<unknown>(`${path(id)}${removeFiles ? '?remove_files=true' : ''}`, { method: 'DELETE' }),
   runtime: (id: string) => request<ProgramRuntime>(`${path(id)}/runtime`),
-  logsURL: (id: string) => `/api/v1${path(id)}/logs/stream`,
+  logsURL: (id: string) => apiURL(`${path(id)}/logs/stream`),
 }

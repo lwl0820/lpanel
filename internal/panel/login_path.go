@@ -44,6 +44,10 @@ func (a *App) saveLoginPath(w http.ResponseWriter, r *http.Request) {
 func (a *App) servePanel(w http.ResponseWriter, r *http.Request) {
 	loginPath := a.currentConfig().LoginPath
 	path := r.URL.EscapedPath()
+	if path == agentInstallPath || path == agentJoinPath || path == agentConnectPath {
+		a.serveAgent(w, r)
+		return
+	}
 	if path == mcpPath {
 		a.serveMCP(w, r)
 		return

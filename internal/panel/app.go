@@ -53,6 +53,7 @@ type App struct {
 	serverDNSHostRoot       string
 	serverTimeSyncRunning   atomic.Bool
 	monitorLive             monitorLiveState
+	nodes                   nodeHub
 	programSupervisorConfig string
 	programSupervisorDir    string
 }
@@ -175,6 +176,10 @@ func Open(root, version string) (*App, error) {
 		return nil, err
 	}
 	a.registerMonitorLive()
+	if err := a.registerNodes(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if err := a.registerMCPAccess(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -199,7 +204,15 @@ func Open(root, version string) (*App, error) {
 	})
 	return a, nil
 }
-func (a *App) Close() error          { return a.DB.Close() }
+func (a *App) Close() error {
+	a.nodes.mu.Lock()
+	for id, link := range a.nodes.online {
+		link.cancel()
+		a.markNodeOffline(id)
+	}
+	a.nodes.mu.Unlock()
+	return a.DB.Close()
+}
 func (a *App) Handler() http.Handler { return http.HandlerFunc(a.servePanel) }
 
 func (a *App) currentConfig() Config {
@@ -255,11 +268,12 @@ func (a *App) Serve(ctx context.Context) error {
 		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	var monitor sync.WaitGroup
-	monitor.Go(func() { a.runMonitorHistory(ctx) })
+	var workers sync.WaitGroup
+	workers.Go(func() { a.runMonitorHistory(ctx) })
+	workers.Go(func() { a.runNodeAgent(ctx) })
 	defer func() {
 		cancel()
-		monitor.Wait()
+		workers.Wait()
 	}()
 	a.StartUpgradeChecker(ctx)
 	server := &http.Server{Addr: a.Config.Listen, Handler: a.Handler(), ReadHeaderTimeout: 10 * time.Second}

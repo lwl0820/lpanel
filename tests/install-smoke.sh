@@ -11,6 +11,10 @@ cat > "$fixture/package/lpanel" <<'SH'
 #!/bin/bash
 set -euo pipefail
 [[ "$1" != version ]] || { echo v0.1.0; exit; }
+if [[ "$1" == agent && "${2:-}" == --help ]]; then
+  if [[ "${LEGACY_RELEASE:-0}" != 1 ]]; then echo 'lpanel agent join --hub <主面板地址>'; fi
+  exit 0
+fi
 if [[ "$1" == bind-panel && "${2:-}" == --help ]]; then
   if [[ "${LEGACY_RELEASE:-0}" != 1 ]]; then printf '%s\n' '  -acme-eab-file string'; fi
   exit 0
@@ -24,10 +28,18 @@ case "$1" in
   init)
     if [[ "${LEGACY_RELEASE:-0}" == 1 && " $* " == *' --login-path '* ]]; then exit 9; fi
     IFS= read -r password
-    [[ "$password" == "${EXPECTED_PASSWORD:-test-password}" ]] || exit 9
+    if [[ "${NODE_INSTALL:-0}" == 1 ]]; then
+      [[ "$password" =~ ^[a-f0-9]{48}$ ]] || exit 9
+    else
+      [[ "$password" == "${EXPECTED_PASSWORD:-test-password}" ]] || exit 9
+    fi
     mkdir -p /opt/lpanel/data
     printf '{"initialized":true}\n' > /opt/lpanel/data/config.json ;;
   setup-nginx) ;;
+  agent)
+    [[ "$2" == join && "$*" == *'--hub https://panel.example.com:8443' ]]
+    IFS= read -r code
+    [[ "$code" == test-node-invite ]] || exit 9 ;;
   bind-panel)
     if [[ " $* " == *' --acme-provider zerossl '* ]]; then
       [[ "${@: -2:1}" == --acme-eab-file ]]
@@ -201,11 +213,27 @@ grep -q -- '--password 缺少参数值' /work/.tmp/missing-value-result
 if bash /source/deploy/install.sh --username cli-admin --password '' </dev/null > /work/.tmp/empty-password-result 2>&1; then exit 17; fi
 grep -q '密码长度须为 8 至 72 字节' /work/.tmp/empty-password-result
 [[ ! -e /opt/lpanel ]]
+# 节点模式无交互安装，旧版本在安装 Nginx 前停止。已装面板只登记连接。
+node_args=(--hub https://panel.example.com:8443 --archive "$archive" --repository owner/panel)
+if printf '%s\n' test-node-invite | LEGACY_RELEASE=1 bash /source/deploy/install.sh "${node_args[@]}" > /work/.tmp/old-agent 2>&1; then exit 26; fi
+grep -q '当前版本不支持节点接入' /work/.tmp/old-agent
+[[ ! -e /opt/lpanel/current ]]
+if grep -q nginx /opt/lpanel/.tmp/apt-arguments; then exit 27; fi
+printf '%s\n' test-node-invite | NODE_INSTALL=1 bash /source/deploy/install.sh "${node_args[@]}" > /work/.tmp/new-agent
+grep -q '已登记从节点' /work/.tmp/new-agent
+grep -q 'lpanel manage password' /work/.tmp/new-agent
+cp /opt/lpanel/data/config.json /work/.tmp/agent-config
+printf '%s\n' test-node-invite | bash /source/deploy/install.sh --hub https://panel.example.com:8443 > /work/.tmp/existing-agent
+cmp /work/.tmp/agent-config /opt/lpanel/data/config.json
+[[ "$(grep -c '^init ' /opt/lpanel/.tmp/cli-arguments)" == 1 ]]
+[[ "$(grep -c '^agent join ' /opt/lpanel/.tmp/cli-arguments)" == 2 ]]
+if grep -q test-node-invite /opt/lpanel/.tmp/cli-arguments /work/.tmp/{new-agent,existing-agent}; then exit 28; fi
+rm -rf /opt/lpanel
 rm -- /usr/local/bin/lpanel
 printf '其他程序\n' > /usr/local/bin/lpanel
 bash /source/deploy/install.sh --archive "$archive" --username admin --password test-password --port 8443 --domain '' \
   </dev/null > /work/.tmp/command-conflict-result 2>&1
 grep -Fxq '其他程序' /usr/local/bin/lpanel
 grep -q '无法创建命令链接' /work/.tmp/command-conflict-result
-echo '安装脚本分支验证通过，覆盖交互、无人值守、登录路径、凭据传递、发行包兼容、重跑保护、端口冲突和证书失败回退。'
+echo '安装脚本分支验证通过，覆盖交互、无人值守、节点接入、登录路径、凭据传递、发行包兼容、重跑保护、端口冲突和证书失败回退。'
 SH

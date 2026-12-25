@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElMessageBox } from 'element-plus'
 import { serverFirewall, type FirewallRule, type FirewallRuleInput, type FirewallStatus } from '../server-firewall-api'
 import { errorText } from '../format'
+import { nodeID } from '../api'
 import AppIcon from '../components/AppIcon.vue'
 import ListState from '../components/ListState.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -94,7 +95,8 @@ async function removeRule(rule: FirewallRule) {
               <p v-if="status.panel_port" class="sub">面板端口 {{ status.panel_port }} / TCP</p>
             </div>
           </div>
-          <el-button v-if="status.available" :type="status.enabled ? 'default' : 'primary'" :loading="pending === 'toggle'" :disabled="busy" @click="toggle">
+          <span v-if="nodeID && status.available && !status.enabled" class="muted">请直接登录这台服务器的面板启用防火墙，以便核对访问端口。</span>
+          <el-button v-else-if="status.available" :type="status.enabled ? 'default' : 'primary'" :loading="pending === 'toggle'" :disabled="busy" @click="toggle">
             {{ status.enabled ? '停用防火墙' : '启用防火墙' }}
           </el-button>
         </div>

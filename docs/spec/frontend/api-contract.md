@@ -5,6 +5,10 @@
 
 ## 2. 签名
 
+「节点管理」使用主面板的 `/nodes` 路由和 [Hub 接口](../backend/nodes.md)。`/node/{id}/` 下的页面使用该前缀作为路由基址，切换服务器时整页打开。`request`、`apiURL` 根据当前标签页的地址选择本机接口或 `/api/v1/nodes/{id}/proxy`。附件、日志流等直接构造的 URL 也使用 `apiURL`。登录、退出及节点管理始终访问主面板。目标节点断开时保留选择，页面提示离线，不能把操作转给本机。
+
+列表和切换栏每 5 秒刷新。批量操作按返回顺序匹配所选节点，升级只接受相同 `operation_id` 的终态。安装命令只在签发弹窗显示，关闭后可为未接入的节点重新生成。
+
 [按需安装工具](../backend/system-tools.md)使用 `system-tools-api.ts` 和 `ToolInstallNotice.vue`。已有缺失信息的页面传入命令列表，其他页面按功能读取。安装成功后只刷新页面数据，失败时提供说明、任务日志和重试入口。
 
 程序列表返回 `programs` 与 `dependency_error`。详情按当前程序 ID 请求 `/runtime`，CPU、内存与连接数不可读时为 `null`。日志页订阅该程序的 `/logs/stream`，用 `snapshot` 替换历史内容，用 `append` 追加输出，切换程序或离开日志页时关闭订阅。「打开目录」将详情中的 `directory` 作为 `/server/files` 的 `path` 查询参数。

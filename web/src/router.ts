@@ -1,7 +1,18 @@
 import { createRouter, createWebHistory, type RouteLocationNormalizedLoaded, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 import LoginCard from './components/LoginCard.vue'
+import { nodeID } from './api'
 export const routes: RouteRecordRaw[] = [
   { path: '/', component: () => import('./views/OverviewView.vue'), meta: { title: '概览' } },
+  {
+    path: '/nodes', component: () => import('./views/NodesView.vue'), meta: { title: '节点管理' },
+    beforeEnter(_to, from) {
+      if (!nodeID) return
+      // 从节点内的侧栏、搜索和书签都回到主面板管理节点。
+      if (from.matched.length) window.location.assign('/nodes')
+      else window.location.replace('/nodes')
+      return false
+    },
+  },
   { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '编排项目', section: 'containers' } },
   { path: '/images', component: () => import('./views/ImagesView.vue'), meta: { title: '镜像管理', section: 'containers' } },
   { path: '/programs', component: () => import('./views/ProgramsView.vue'), meta: { title: '程序管理' } },
@@ -24,7 +35,7 @@ export const routeLabel = (route: RouteLocationNormalizedLoaded) => String(route
 // document.title 由 App 按登录状态设置：未登录为 LOGIN_TITLE，登录后为 pageTitle(当前路由)
 export const pageTitle = (route: RouteLocationNormalizedLoaded) => `${routeLabel(route)} · LPanel`
 export const LOGIN_TITLE = '登录 · LPanel'
-export const createAppRouter = (history: RouterHistory = createWebHistory(), loginPath = '') => createRouter({
-  history,
+export const createAppRouter = (history?: RouterHistory, loginPath = '') => createRouter({
+  history: history ?? createWebHistory(nodeID && !loginPath ? `/node/${nodeID}/` : '/'),
   routes: loginPath ? [{ path: loginPath, component: LoginCard, strict: true, sensitive: true }] : routes,
 })

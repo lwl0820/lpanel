@@ -208,6 +208,9 @@ func (a *App) RequireAuth(next http.Handler) http.Handler {
 	})
 }
 func (a *App) sessionError(r *http.Request) string {
+	if r.Context().Value(agentRequestKey{}) != nil {
+		return ""
+	}
 	cookie, err := r.Cookie("lpanel_session")
 	if err != nil {
 		return "请先登录"

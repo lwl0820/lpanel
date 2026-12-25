@@ -36,6 +36,9 @@ func run() error {
 	if command == "manage" {
 		return runManageCommand(args)
 	}
+	if command == "agent" {
+		return runAgentCommand(args)
+	}
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
 	root := flags.String("root", installRoot, "安装根目录")
 	username := flags.String("username", "admin", "管理员账号")
