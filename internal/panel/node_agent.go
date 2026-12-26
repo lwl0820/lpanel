@@ -156,6 +156,10 @@ func (a *App) serveHubConnection(ctx context.Context, ws *websocket.Conn) {
 				WriteJSON(w, 200, a.nodeStatus(r.Context()))
 				return
 			}
+			if r.Method == http.MethodPost && r.URL.Path == "/terminal" {
+				a.agentTerminal(w, r.WithContext(context.WithValue(r.Context(), agentRequestKey{}, true)))
+				return
+			}
 			if !nodeManagementPath(r.URL.Path) {
 				WriteError(w, 404, "not_found", "节点不支持该接口")
 				return

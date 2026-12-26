@@ -54,10 +54,12 @@ case "$1" in
 esac
 SH
 chmod 755 "$fixture/package/lpanel"
-for command in docker systemctl; do
-  printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/$command"
-  chmod 755 "$fixture/bin/$command"
-done
+printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/docker"
+cat > "$fixture/bin/systemctl" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> /work/.tmp/systemctl-arguments
+SH
+chmod 755 "$fixture/bin/docker" "$fixture/bin/systemctl"
 cat > "$fixture/bin/apt-get" <<'SH'
 #!/bin/sh
 printf '%s\n' "$*" >> /opt/lpanel/.tmp/apt-arguments
@@ -104,6 +106,9 @@ printf '\ntest-password\ntest-password\n\n\n' | bash /source/deploy/install.sh -
 [[ "$(lpanel version)" == v0.1.0 ]]
 grep -q '面板安装完成，访问地址：http://' /work/.tmp/install-result
 grep -q -- '--username admin --port 8443' /opt/lpanel/.tmp/cli-arguments
+grep -qw logrotate /opt/lpanel/.tmp/apt-arguments
+grep -qw gzip /opt/lpanel/.tmp/apt-arguments
+grep -qx 'enable --now logrotate.timer' /work/.tmp/systemctl-arguments
 if grep -q 'test-password' /opt/lpanel/.tmp/cli-arguments; then exit 10; fi
 [[ -f /etc/systemd/system/lpanel.service && -f /etc/systemd/system/lpanel-renew.timer ]]
 cp /opt/lpanel/data/config.json /work/.tmp/before-config

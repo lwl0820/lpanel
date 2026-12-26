@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
-import { ElButton, ElDialog, ElMessage, type ButtonInstance } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElSelect, type ButtonInstance } from 'element-plus'
 import { nodeHome, nodes, type NodeAction, type NodeResult, type PanelNode } from '../nodes-api'
 import { errorText, formatTime } from '../format'
 import { useMonitorPoll } from '../useMonitorPoll'
@@ -13,24 +14,47 @@ import PageHeader from '../components/PageHeader.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
 const { data, error, loading, refresh } = useMonitorPoll(nodes.list, '读取节点失败')
+const router = useRouter()
+function openFleet(action: 'upgrade' | 'task') {
+  void router.push({ path: '/fleet/operations', query: { action, targets: targets.value.map(item => item.id).join(',') } })
+}
 const items = computed(() => data.value?.nodes ?? [])
 const states = { online: '在线', offline: '离线', pending: '待接入', expired: '命令过期' }
 const filters = { all: '全部', online: '在线', offline: '离线', pending: '待接入' }
 const filter = ref<keyof typeof filters>('all')
 const query = ref('')
+const group = ref('')
+const groups = computed(() => [...new Set(items.value.map(n => n.group).filter(Boolean))].sort())
+const form = ref({ id: '', name: '', group: '', tags: '', note: '' })
+const editOpen = ref(false)
+async function saveNode() {
+  busy.value = true
+  try {
+    await nodes.edit(form.value)
+    editOpen.value = false
+    group.value = ''
+    refresh()
+    ElMessage.success('节点资料已保存')
+  } catch (e) {
+    ElMessage.error(errorText(e, '保存节点失败'))
+  } finally {
+    busy.value = false
+  }
+}
 const pending = (item: PanelNode) => item.state === 'pending' || item.state === 'expired'
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
   return items.value.filter(item =>
     (filter.value === 'all' || filter.value === item.state || (filter.value === 'pending' && pending(item))) &&
-    [item.name, item.hostname, item.address].some(value => value.toLowerCase().includes(term)),
+    (!group.value || item.group === group.value) &&
+    [item.name, item.hostname, item.address, item.group, item.tags, item.note].some(value => value.toLowerCase().includes(term)),
   )
 })
 const online = computed(() => items.value.filter(item => item.state === 'online').length)
 const selected = ref<string[]>([])
 const targets = computed(() => visible.value.filter(item => selected.value.includes(item.id)))
 const checked = computed(() => targets.value.length > 0 && targets.value.length === visible.value.length)
-watch([filter, query], () => { selected.value = [] })
+watch([filter, query, group], () => { selected.value = [] })
 const installOpen = ref(false)
 const editing = ref<PanelNode>()
 function install(item?: PanelNode) {
@@ -38,6 +62,7 @@ function install(item?: PanelNode) {
   installOpen.value = true
 }
 function issued() {
+  group.value = ''
   query.value = ''
   filter.value = 'all'
   refresh()
@@ -57,7 +82,11 @@ function ask(kind: NodeAction, list: PanelNode[]) {
   confirmOpen.value = true
 }
 function menu(item: PanelNode): MenuItem[] {
-  const actions: MenuItem[] = []
+  const actions: MenuItem[] = [{ label: '编辑节点', icon: 'edit', onSelect() {
+    const { id, name, group, tags, note } = item
+    form.value = { id, name, group, tags, note }
+    editOpen.value = true
+  } }]
   if (!pending(item)) {
     actions.push({ label: '升级节点', icon: 'up', disabled: item.state !== 'online' || item.upgrade?.status === 'running', onSelect: () => ask('upgrade', [item]) })
   }
@@ -95,6 +124,7 @@ const outcome = computed(() => results.value.map(result => {
 <template>
   <div class="page nodes">
     <PageHeader title="节点管理">
+      <router-link class="link" to="/fleet">全局总览<AppIcon name="arrow"/></router-link>
       <el-button aria-label="刷新节点" title="刷新节点" :loading="loading" @click="refresh"><AppIcon v-if="!loading" name="refresh"/></el-button>
       <el-button type="primary" @click="install()"><AppIcon name="plus"/>添加节点</el-button>
     </PageHeader>
@@ -117,7 +147,10 @@ const outcome = computed(() => results.value.map(result => {
           <div class="segments" aria-label="按状态筛选">
             <button v-for="(label,key) in filters" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ label }}</button>
           </div>
-          <FilterField v-model="query" placeholder="搜索名称、主机名或 IP"/>
+          <el-select v-if="groups.length" v-model="group" clearable filterable placeholder="全部分组" aria-label="按分组筛选" style="width: 132px">
+            <el-option v-for="g in groups" :key="g" :label="g" :value="g"/>
+          </el-select>
+          <FilterField v-model="query" placeholder="名称、IP、标签或备注"/>
         </div>
       </div>
       <ListState :loading="loading && !data" :error="data ? '' : error" :empty="!items.length" icon="server" title="还没有从节点"
@@ -127,7 +160,8 @@ const outcome = computed(() => results.value.map(result => {
             <input type="checkbox" :checked="checked" :indeterminate="!!targets.length && !checked" @change="selected = checked ? [] : visible.map(item => item.id)"/>
             {{ targets.length ? '已选 ' + targets.length + ' 台' : '全选' }}
           </label>
-          <el-button size="small" :disabled="busy || !targets.length" @click="ask('upgrade', targets)"><AppIcon name="up"/>批量升级</el-button>
+          <el-button size="small" :disabled="busy || !targets.length" @click="openFleet('task')"><AppIcon name="copy"/>批量运维</el-button>
+          <el-button size="small" :disabled="busy || !targets.length" @click="openFleet('upgrade')"><AppIcon name="up"/>批量升级</el-button>
           <el-button size="small" type="danger" plain :disabled="busy || !targets.length" @click="ask('delete', targets)"><AppIcon name="trash"/>批量删除</el-button>
         </div>
         <p v-if="!visible.length" class="no-match">没有匹配的节点</p>
@@ -143,6 +177,8 @@ const outcome = computed(() => results.value.map(result => {
                     <input v-model="selected" type="checkbox" :value="node.id" :aria-label="'选择 ' + node.name"/>
                     <span><strong>{{ node.name }}</strong><span v-if="node.address" class="sub">{{ node.address }}</span>
                       <span v-if="node.hostname" class="sub">{{ node.hostname }} · {{ node.arch }}</span>
+                      <span v-if="node.group || node.tags" class="sub"><span v-if="node.group" class="tag">{{ node.group }}</span> {{ node.tags }}</span>
+                      <span v-if="node.note" class="sub">{{ node.note }}</span>
                     </span>
                   </label>
                 </td>
@@ -180,6 +216,19 @@ const outcome = computed(() => results.value.map(result => {
       </ListState>
     </section>
     <NodeInstallDialog v-model:open="installOpen" :target="editing" :items="items" @issued="issued"/>
+    <el-dialog v-model="editOpen" title="编辑节点" width="440px" :close-on-click-modal="false">
+      <el-form label-position="top" @submit.prevent="saveNode">
+        <el-form-item label="名称" required><el-input v-model="form.name"/></el-form-item>
+        <el-form-item label="分组">
+          <el-select v-model="form.group" clearable filterable allow-create default-first-option placeholder="选择或输入分组后回车">
+            <el-option v-for="g in groups" :key="g" :label="g" :value="g"/>
+          </el-select>
+        </el-form-item>
+        <el-form-item label="标签"><el-input v-model="form.tags" placeholder="多个标签用逗号或空格分隔"/></el-form-item>
+        <el-form-item label="备注"><el-input v-model="form.note" type="textarea" :rows="3"/></el-form-item>
+        <div class="actions"><el-button type="primary" native-type="submit" :loading="busy">保存节点</el-button></div>
+      </el-form>
+    </el-dialog>
     <el-dialog v-model="confirmOpen" :title="title" width="530px" :close-on-click-modal="false" :close-on-press-escape="!busy" :show-close="!busy"
       @opened="cancelButton?.ref?.focus()">
       <p v-if="results.length" role="status">共 {{ batch.length }} 台，{{ outcome.filter(r => r.status === 'failed').length }} 台失败。{{ outcome.some(r => r.status === 'running') ? '关闭后可在列表查看进度。' : '' }}</p>

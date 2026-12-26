@@ -15,5 +15,7 @@
 
 ## 判断操作是否完成
 
+`programs_update` 可以分别传入布尔值 `autostart`（随 Supervisor 启动）和 `autorestart`（程序自行退出后自动重启）。省略某个字段时保留原值。开机自启需要先准备好入口文件和 Supervisor，保存设置不会打断正在运行的程序。面板在日志中心记录写操作的工具名和结果。
+
 - **创建 Compose 项目**。调用 `projects_create`，提供项目名称和 Compose 配置，或使用面板标准项目目录中已准备好的配置。响应中的顶层 `id` 是项目 ID，`operation.id` 是本次部署任务 ID。用后者调用 `projects_deployment_operation`，状态为 `running` 时继续查询；`success` 后可用项目 ID 查看容器，`failed` 时读取 `error` 和 `log`。如果创建响应含 `deployment_error`，项目已保存，但任务未能启动，重复创建同名项目会发生冲突。
 - **管理宿主机程序**。调用 `programs_create` 登记程序后，使用返回的程序目录准备入口文件。用 `programs_update` 保存启动设置，再用 `programs_set_state` 启动、停止或重启。用 `programs_get` 查看状态，`programs_runtime` 查看资源与监听端口，`programs_logs` 读取最近日志快照。Supervisor 未就绪时，管理员可在面板的「程序管理」中安装。

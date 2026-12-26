@@ -1,18 +1,28 @@
-import { createRouter, createWebHistory, type RouteLocationNormalizedLoaded, type RouteRecordRaw, type RouterHistory } from 'vue-router'
+import { createRouter, createWebHistory, type NavigationGuard, type RouteLocationNormalizedLoaded, type RouteRecordRaw, type RouterHistory } from 'vue-router'
 import LoginCard from './components/LoginCard.vue'
 import { nodeID } from './api'
+// 从节点打开全局页面时回到主面板，保留来源、目标等参数。
+const hubOnly: NavigationGuard = (to, from) => {
+  if (!nodeID) return
+  if (from.matched.length) window.location.assign(to.fullPath)
+  else window.location.replace(to.fullPath)
+  return false
+}
 export const routes: RouteRecordRaw[] = [
+  { path: '/fleet', component: () => import('./views/FleetView.vue'), meta: { title: '全局总览' }, beforeEnter: hubOnly },
+  { path: '/fleet/operations', component: () => import('./views/FleetOperationsView.vue'), meta: { title: '批量运维' }, beforeEnter: hubOnly },
+  { path: '/backups', component: () => import('./views/BackupsView.vue'), meta: { title: '备份与恢复' } },
+  { path: '/databases', component: () => import('./views/DatabasesView.vue'), meta: { title: '数据库' } },
+  { path: '/tasks', component: () => import('./views/TasksView.vue'), meta: { title: '计划任务' } },
+  { path: '/alerts', component: () => import('./views/AlertsView.vue'), meta: { title: '监控告警' } },
+  { path: '/server/traffic', component: () => import('./views/TrafficView.vue'), meta: { title: '网络流量' } },
+  { path: '/statistics', component: () => import('./views/StatisticsView.vue'), meta: { title: '网站统计' } },
+  { path: '/security', component: () => import('./views/SecurityView.vue'), meta: { title: '安全中心' } },
+  { path: '/terminal', component: () => import('./views/TerminalView.vue'), meta: { title: '终端' } },
+  { path: '/logs', component: () => import('./views/LogsView.vue'), meta: { title: '日志中心' } },
+  { path: '/server/services', component: () => import('./views/ServicesView.vue'), meta: { title: '系统服务' } },
   { path: '/', component: () => import('./views/OverviewView.vue'), meta: { title: '概览' } },
-  {
-    path: '/nodes', component: () => import('./views/NodesView.vue'), meta: { title: '节点管理' },
-    beforeEnter(_to, from) {
-      if (!nodeID) return
-      // 从节点内的侧栏、搜索和书签都回到主面板管理节点。
-      if (from.matched.length) window.location.assign('/nodes')
-      else window.location.replace('/nodes')
-      return false
-    },
-  },
+  { path: '/nodes', component: () => import('./views/NodesView.vue'), meta: { title: '节点管理' }, beforeEnter: hubOnly },
   { path: '/projects', component: () => import('./views/ProjectsView.vue'), meta: { title: '编排项目', section: 'containers' } },
   { path: '/images', component: () => import('./views/ImagesView.vue'), meta: { title: '镜像管理', section: 'containers' } },
   { path: '/programs', component: () => import('./views/ProgramsView.vue'), meta: { title: '程序管理' } },

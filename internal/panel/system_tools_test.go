@@ -69,6 +69,40 @@ func TestSystemToolInstallDisks(t *testing.T) {
 	}
 }
 
+func TestSystemToolLogRotation(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("PATH", root)
+	if err := os.WriteFile(filepath.Join(root, "gzip"), nil, 0755); err != nil {
+		t.Fatal(err)
+	}
+	active, installs := false, 0
+	a := App{Command: func(_ context.Context, name string, args ...string) ([]byte, error) {
+		cmd := name + " " + strings.Join(args, " ")
+		switch cmd {
+		case "apt-get update":
+		case "apt-get install -y --no-install-recommends --no-remove --reinstall logrotate":
+			installs++
+			return nil, os.WriteFile(filepath.Join(root, "logrotate"), nil, 0755)
+		case "systemctl is-active --quiet logrotate.timer":
+			if !active {
+				return nil, errors.New("未运行")
+			}
+		case "systemctl enable --now logrotate.timer":
+			active = true
+		default:
+			return nil, fmt.Errorf("意外执行 %s", cmd)
+		}
+		return nil, nil
+	}}
+	// 首次补装工具。之后只有定时器被停用时，不需要再次安装软件。
+	for range 2 {
+		active = false
+		if _, err := a.installMissingTools(t.Context(), "statistics"); err != nil || !active || installs != 1 {
+			t.Fatalf("启用日志轮换失败：%v，定时器运行 %t，安装 %d 次", err, active, installs)
+		}
+	}
+}
+
 func TestSystemToolInstallConflict(t *testing.T) {
 	const conflict = "The following packages will be REMOVED:\n  chrony\nE: Packages need to be removed but remove is disabled."
 	a := App{Command: func(_ context.Context, name string, args ...string) ([]byte, error) {

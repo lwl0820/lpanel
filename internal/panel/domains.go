@@ -444,7 +444,7 @@ func (a *App) nginxCapabilities(ctx context.Context) (clientAddr string, http2Mo
 
 const (
 	managedNginxHeader    = "# 本文件由 LPanel 管理\n"
-	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：5\n"
+	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：6\n"
 )
 
 func readManagedNginxConfig(path string) ([]byte, error) {
@@ -468,6 +468,11 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, clientA
     default upgrade;
     "" close;
 }
+map $request_uri $lpanel_access_path {
+    ~^([^?]+) $1;
+    default $uri;
+}
+log_format lpanel_access escape=json '{"at":$msec,"host":"$host","ip":"$remote_addr","path":"$lpanel_access_path","status":$status,"bytes":$body_bytes_sent}';
 `)
 	acme := fmt.Sprintf("location ^~ /%s/ { root %q; default_type text/plain; }\n", http01Directory, filepath.Join(a.Root, "acme-webroot"))
 	proxy := fmt.Sprintf("proxy_pass http://%s; proxy_set_header Host $host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy %s; proxy_set_header X-LPanel-Client-IP %s;", config.Listen, loginProxyVersion, clientAddr)
@@ -538,13 +543,18 @@ func (a *App) renderNginx(items []Binding, marker string, config Config, clientA
 			fmt.Fprintf(&out, "ssl_certificate %q; ssl_certificate_key %q;\n", filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem"))
 		}
 		out.WriteString(acme)
+		if b.Kind != "panel" {
+			fmt.Fprintf(&out, "access_log %q lpanel_access;\n", a.webLogPath())
+		}
 		switch b.Kind {
 		case "panel":
 			fmt.Fprintf(&out, "location = %s { proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $lpanel_connection_upgrade; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", agentConnectPath, proxy)
+			fmt.Fprintf(&out, "location = /api/v1/terminal { proxy_http_version 1.1; proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection $lpanel_connection_upgrade; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", strings.Replace(proxy, "Host $host;", "Host $http_host;", 1))
+			fmt.Fprintf(&out, "location ~ ^/api/v1/(server/(databases|backups)/|fleet/) { client_max_body_size 0; proxy_request_buffering off; proxy_buffering off; proxy_http_version 1.1; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", proxy)
 			// 节点代理同时承载分片上传、项目压缩包和实时日志。
 			fmt.Fprintf(&out, "location ~ ^/api/v1/nodes/[^/]+/proxy/ { client_max_body_size 0; proxy_request_buffering off; proxy_buffering off; proxy_http_version 1.1; proxy_read_timeout 1h; %s proxy_set_header X-LPanel-Redirect \"\"; }\n", proxy)
 			// 同源校验需要外部端口；正文上限与文本文件管理一致。
-			fmt.Fprintf(&out, "location = %s { client_max_body_size 7m; proxy_pass http://%s; proxy_set_header Host $http_host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 1; proxy_set_header X-LPanel-Redirect \"\"; }\n", mcpPath, config.Listen)
+			fmt.Fprintf(&out, "location = %s { client_max_body_size 7m; proxy_pass http://%s; proxy_set_header Host $http_host; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 1; proxy_set_header X-LPanel-Client-IP %s; proxy_set_header X-LPanel-Redirect \"\"; }\n", mcpPath, config.Listen, clientAddr)
 			// 只有启用操作消费实际入口地址。老代理一律覆盖 Host 为不带端口的 $host。
 			fmt.Fprintf(&out, "location = %s/enable { proxy_pass http://%s; proxy_set_header Host $host:$server_port; proxy_set_header X-Forwarded-Proto $scheme; proxy_set_header X-LPanel-Proxy 2; proxy_set_header X-LPanel-Client-IP %s; proxy_set_header X-LPanel-Server-IP $server_addr; proxy_set_header X-LPanel-Redirect \"\"; }\n", firewallAPI, config.Listen, clientAddr)
 			// 上传交给已鉴权的后端流式读取，避免代理先把整个文件写入临时目录。

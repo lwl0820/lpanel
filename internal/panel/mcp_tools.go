@@ -2,7 +2,6 @@ package panel
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -187,7 +186,7 @@ func (w *mcpToolResponse) Write(data []byte) (int, error) {
 	return w.body.Write(data)
 }
 
-func (a *App) callMCPTool(ctx context.Context, raw jsontext.Value) (any, *mcpRPCError) {
+func (a *App) callMCPTool(caller *http.Request, raw jsontext.Value) (any, *mcpRPCError) {
 	var params struct {
 		Name      string         `json:"name"`
 		Arguments jsontext.Value `json:"arguments"`
@@ -234,7 +233,7 @@ func (a *App) callMCPTool(ctx context.Context, raw jsontext.Value) (any, *mcpRPC
 		}
 		query.Set(key, value)
 	}
-	request, err := http.NewRequestWithContext(ctx, tool.Method, "/?"+query.Encode(), bytes.NewReader(arguments))
+	request, err := http.NewRequestWithContext(caller.Context(), tool.Method, "/?"+query.Encode(), bytes.NewReader(arguments))
 	if err != nil {
 		return nil, &mcpRPCError{Code: -32603, Message: "无法构造业务请求"}
 	}
@@ -246,6 +245,9 @@ func (a *App) callMCPTool(ctx context.Context, raw jsontext.Value) (any, *mcpRPC
 	}
 	response := &mcpToolResponse{header: make(http.Header)}
 	tool.Handler(response, request)
+	if tool.Method != http.MethodGet {
+		a.audit(caller, "MCP", "operation", tool.Definition.Name, response.status < 400)
+	}
 	body := jsontext.Value(bytes.TrimSpace(response.body.Bytes()))
 	if response.status < 200 || response.status >= 300 {
 		if !body.IsValid() {

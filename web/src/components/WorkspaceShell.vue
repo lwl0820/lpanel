@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import type { IconName } from '../icons'
 import AppIcon from './AppIcon.vue'
 import ThemeButton from './ThemeButton.vue'
-import { nodeID } from '../api'
+import { nodeID, canVisit, readOnly } from '../api'
 import NodeSwitcher from './NodeSwitcher.vue'
 
 defineProps<{ username: string }>()
@@ -15,18 +15,32 @@ const router = useRouter()
 const groups: { name: string; links: { to: string; label: string; icon: IconName; keywords: string }[] }[] = [
   { name: '', links: [
     { to: '/', label: '概览', icon: 'overview', keywords: '首页 待办 服务器监控 资源历史 资源趋势 磁盘 cpu 内存 负载 monitor' },
+    { to: '/fleet', label: '全局总览', icon: 'monitor', keywords: '大屏 资源清单 节点 证书到期 容器 查找域名 异常' },
     { to: '/nodes', label: '节点管理', icon: 'server', keywords: '主面板 从面板 服务器 安装 命令 批量 升级 hub agent' },
+    { to: '/fleet/operations', label: '批量运维', icon: 'copy', keywords: '迁移 恢复 批量部署 上传文件 修改配置 下发脚本 分批升级' },
     { to: '/server/processes', label: '实时进程', icon: 'process', keywords: 'pid' },
+    { to: '/server/traffic', label: '网络流量', icon: 'network', keywords: '网速 带宽 上下行 月度 限额' },
     { to: '/server/files', label: '文件管理', icon: 'folder', keywords: '目录 上传' },
+    { to: '/terminal', label: '终端', icon: 'terminal', keywords: 'web shell bash 命令行 容器' },
   ] },
   { name: '应用与网站', links: [
+    { to: '/databases', label: '数据库', icon: 'disk', keywords: 'mysql postgresql redis 导入 导出 用户 权限' },
     { to: '/projects', label: '编排项目', icon: 'projects', keywords: 'docker compose 容器管理' },
     { to: '/images', label: '镜像管理', icon: 'images', keywords: 'docker 容器 清理' },
-    { to: '/programs', label: '程序管理', icon: 'terminal', keywords: 'supervisor 启动' },
+    { to: '/programs', label: '程序管理', icon: 'play', keywords: 'supervisor 启动 开机自启' },
     { to: '/sites', label: '静态网站', icon: 'sites', keywords: 'spa 建站' },
+    { to: '/statistics', label: '网站统计', icon: 'monitor', keywords: '流量 访问 IP 请求 热门路径 错误码' },
     { to: '/domains', label: '域名与证书', icon: 'domains', keywords: 'https ssl 反向代理 绑定' },
   ] },
+  { name: '运维与安全', links: [
+    { to: '/backups', label: '备份与恢复', icon: 'archive', keywords: '备份计划 恢复 S3 WebDAV Docker 卷 数据库 ZIP' },
+    { to: '/tasks', label: '计划任务', icon: 'clock', keywords: '定时 脚本 cron 备份 访问 URL 重启 清理日志' },
+    { to: '/alerts', label: '监控告警', icon: 'alert', keywords: '通知 规则 Telegram 邮件 Webhook 流量' },
+    { to: '/logs', label: '日志中心', icon: 'log', keywords: '操作 审计 登录 系统 Nginx 容器' },
+    { to: '/security', label: '安全中心', icon: 'lock', keywords: '两步验证 动态码 IP 白名单 登录 会话 账号 权限' },
+  ] },
   { name: '主机配置', links: [
+    { to: '/server/services', label: '系统服务', icon: 'settings', keywords: 'systemd systemctl 开机启动 日志' },
     { to: '/server/disks', label: '磁盘管理', icon: 'disk', keywords: '硬盘 分区 格式化 挂载 卸载 存储 disk ext4 xfs' },
     { to: '/server/firewall', label: '防火墙', icon: 'firewall', keywords: 'ufw 端口' },
     { to: '/server/swap', label: '交换空间', icon: 'memory', keywords: 'swap 虚拟内存' },
@@ -34,6 +48,7 @@ const groups: { name: string; links: { to: string; label: string; icon: IconName
     { to: '/server/time', label: '时区与时间同步', icon: 'clock', keywords: '校时 ntp' },
   ] },
 ]
+const visibleGroups = computed(() => groups.map(g => ({ ...g, links: g.links.filter(l => canVisit(l.to)) })).filter(g => g.links.length))
 const pages = [
   ...groups.flatMap(group => group.links),
   { to: '/domains/acme-accounts', label: 'ACME 账户管理', icon: 'cert', keywords: '证书 提供商' },
@@ -58,9 +73,14 @@ const searching = ref(false)
 const input = useTemplateRef('search')
 const keyword = ref('')
 const cursor = ref(0)
-const matches = computed(() => pages.filter(page =>
-  [page.label, page.keywords, page.to].join(' ').toLowerCase().includes(keyword.value.trim().toLowerCase()),
-))
+const matches = computed(() => {
+  const text = keyword.value.trim()
+  const found: { to: string; label: string; icon: IconName }[] = pages.filter(page =>
+    canVisit(page.to) && [page.label, page.keywords, page.to].join(' ').toLowerCase().includes(text.toLowerCase()),
+  )
+  if (text) found.push({ to: '/fleet?q=' + encodeURIComponent(text), label: '在所有节点查找「' + text + '」', icon: 'search' })
+  return found
+})
 function showSearch() {
   hideMenu()
   keyword.value = ''
@@ -121,7 +141,7 @@ watch(() => route.path, async () => {
           <AppIcon name="search"/><span>查找页面</span><kbd>{{ /Mac/.test(windowPlatform) ? '⌘ K' : 'Ctrl K' }}</kbd>
         </button>
         <nav aria-label="主导航" class="nav-scroll">
-          <div v-for="group in groups" :key="group.name" class="nav-group">
+          <div v-for="group in visibleGroups" :key="group.name" class="nav-group">
             <h2 v-if="group.name">{{ group.name }}</h2>
             <router-link v-for="item in group.links" :key="item.to" :to="item.to" :title="item.label"
               class="nav-link" :class="{ current: item.to === '/domains' && route.path === '/domains/acme-accounts' }" @click="hideMenu()">
@@ -130,12 +150,12 @@ watch(() => route.path, async () => {
           </div>
         </nav>
         <div class="rail-end">
-          <router-link to="/settings" class="nav-link" title="面板设置" @click="hideMenu()">
+          <router-link v-if="!readOnly" to="/settings" class="nav-link" title="面板设置" @click="hideMenu()">
             <AppIcon name="settings"/><span>面板设置</span>
           </router-link>
           <div class="profile">
             <div class="avatar" aria-hidden="true">{{ username.slice(0,1).toUpperCase() }}</div>
-            <span :title="username">{{ username }}</span>
+            <span :title="username">{{ username }}{{ readOnly ? ' · 只读' : '' }}</span>
             <ThemeButton/>
             <button title="退出登录" aria-label="退出登录" class="icon-btn" @click="$emit('logout')"><AppIcon name="logout"/></button>
           </div>

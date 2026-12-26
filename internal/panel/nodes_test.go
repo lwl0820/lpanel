@@ -47,6 +47,12 @@ func TestNodeEnrollment(t *testing.T) {
 	hub.Config.LoginPath = "/private"
 	origin := "https://[2001:db8::1]:8443"
 	id, old := issueTestNode(t, hub, cookie, origin, "上海", "")
+	if w := call(hub, "PUT", "/api/v1/nodes/"+id, `{"name":"上海一","group":"华东","tags":"生产，云 主机","note":"测试备注"}`, cookie); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if items, err := hub.panelNodes(t.Context()); err != nil || len(items) != 1 || items[0].Name != "上海一" || items[0].Group != "华东" || items[0].Tags != "生产, 云, 主机" || items[0].Note != "测试备注" {
+		t.Fatalf("编辑节点没有保留资料：%v %v", items, err)
+	}
 	_, key := issueTestNode(t, hub, cookie, origin, "", id)
 	script := func(code string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", agentInstallPath, nil)
@@ -132,6 +138,13 @@ func TestNodeProxyAndBatch(t *testing.T) {
 	}
 	if w := call(hub, "GET", prefix+"/system/access", "", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "/agent-entry") || strings.Contains(w.Body.String(), "lpa_") {
 		t.Fatalf("未读取到从面板访问配置：%d %s", w.Code, w.Body)
+	}
+	if w := call(hub, "PUT", prefix+"/server/statistics/retention", `{"days":18}`, cookie); w.Code != 200 || w.Header().Get("X-LPanel-Operation") != "" {
+		t.Fatalf("保存节点的日志设置失败或返回了内部响应头：%d %s", w.Code, w.Body)
+	}
+	var action string
+	if err := hub.DB.QueryRow("SELECT action FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action); err != nil || !strings.Contains(action, "北京 · 网站访问日志保留 18 天") {
+		t.Fatalf("主面板操作记录缺少目标或节点操作名称：%q，%v", action, err)
 	}
 	file := filepath.Join(root, "文件 & 备份.txt")
 	if err := os.WriteFile(file, []byte("测试文件"), 0600); err != nil {

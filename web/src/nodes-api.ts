@@ -12,6 +12,9 @@ export interface NodeStatus {
 export interface PanelNode extends NodeStatus {
   id: string
   name: string
+  group: string
+  tags: string
+  note: string
   state: 'pending' | 'expired' | 'online' | 'offline'
   address: string
   last_seen: string
@@ -28,9 +31,16 @@ export interface NodeResult {
 
 export const activeNode = shallowRef<PanelNode>()
 export const nodeHome = (id: string) => `/node/${id}/`
+export function nodeRequest<T>(id: string, path: string, options?: RequestInit) {
+  return hubRequest<T>(id ? `/nodes/${id}/proxy${path}` : path, options)
+}
+export interface DockerContainer { ID: string; Names: string; Image: string; State: string; Status: string; Project: string }
 export const currentHost = () => nodeID ? activeNode.value?.address ?? '' : window.location.hostname
 
 export const nodes = {
+  edit: (item: Pick<PanelNode, 'id' | 'name' | 'group' | 'tags' | 'note'>) => hubRequest('/nodes/' + item.id, {
+    method: 'PUT', body: JSON.stringify(item),
+  }),
   list: (signal: AbortSignal) => hubRequest<{ local: NodeStatus; nodes: PanelNode[] }>('/nodes', { signal }),
   issue: (name: string, hub_url: string, id?: string) => hubRequest<NodeCommand>(id ? `/nodes/${id}/command` : '/nodes', {
     method: 'POST', body: JSON.stringify({ name, hub_url }),

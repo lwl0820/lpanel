@@ -227,7 +227,7 @@ func (a *App) dispatchMCP(r *http.Request, request mcpRequest) (any, *mcpRPCErro
 		}
 		return map[string]any{"tools": definitions}, nil
 	case "tools/call":
-		return a.callMCPTool(r.Context(), request.Params)
+		return a.callMCPTool(r, request.Params)
 	default:
 		return nil, &mcpRPCError{Code: -32601, Message: "MCP 方法不存在"}
 	}

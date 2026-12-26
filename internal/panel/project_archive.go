@@ -102,18 +102,9 @@ func writeProjectArchive(ctx context.Context, dst io.Writer, p Project) error {
 		if (!info.IsDir() && !info.Mode().IsRegular()) || (name != "." && !validArchivePath(name)) {
 			return fmt.Errorf("压缩包无法保留该文件或目录：%s", name)
 		}
-		header, err := zip.FileInfoHeader(info)
+		header, err := backupFileHeader(info)
 		if err != nil {
 			return err
-		}
-		if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-			// Info-ZIP Unix 扩展字段，按数值 ID 恢复文件所有者和组。
-			header.Extra = binary.LittleEndian.AppendUint16(header.Extra, zipUnixOwnership)
-			header.Extra = binary.LittleEndian.AppendUint16(header.Extra, 11)
-			header.Extra = append(header.Extra, 1, 4)
-			header.Extra = binary.LittleEndian.AppendUint32(header.Extra, stat.Uid)
-			header.Extra = append(header.Extra, 4)
-			header.Extra = binary.LittleEndian.AppendUint32(header.Extra, stat.Gid)
 		}
 		header.Name = projectArchiveFiles + name
 		if info.IsDir() {
@@ -147,6 +138,23 @@ func writeProjectArchive(ctx context.Context, dst io.Writer, p Project) error {
 		return err
 	}
 	return zw.Close()
+}
+
+func backupFileHeader(info fs.FileInfo) (*zip.FileHeader, error) {
+	header, err := zip.FileInfoHeader(info)
+	if err != nil {
+		return nil, err
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		// Info-ZIP Unix 扩展字段，按数值 ID 恢复文件所有者和组。
+		header.Extra = binary.LittleEndian.AppendUint16(header.Extra, zipUnixOwnership)
+		header.Extra = binary.LittleEndian.AppendUint16(header.Extra, 11)
+		header.Extra = append(header.Extra, 1, 4)
+		header.Extra = binary.LittleEndian.AppendUint32(header.Extra, stat.Uid)
+		header.Extra = append(header.Extra, 4)
+		header.Extra = binary.LittleEndian.AppendUint32(header.Extra, stat.Gid)
+	}
+	return header, nil
 }
 
 func validArchivePath(name string) bool {

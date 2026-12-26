@@ -16,6 +16,7 @@ export UNINSTALL_TEST_DIRECTORY="$project_id"
 root="$fixture/panel"
 command_link="$fixture/bin/lpanel"
 config="$fixture/nginx/lpanel.conf"
+rotation="$fixture/nginx/logrotate"
 project="$root/data/projects/$project_id"
 
 # 测试副本重定向系统路径，命令替身保证宿主机服务和 Docker 资源不参与。
@@ -32,6 +33,7 @@ for original, replacement in {
     "command_link=/usr/local/bin/lpanel": "command_link=" + shlex.quote(str(fixture / "bin/lpanel")),
     "unit_dir=/etc/systemd/system": "unit_dir=" + shlex.quote(str(fixture / "units")),
     "nginx_conf=/etc/nginx/conf.d/lpanel.conf": "nginx_conf=" + shlex.quote(str(fixture / "nginx/lpanel.conf")),
+    "rotation_conf=/etc/logrotate.d/lpanel": "rotation_conf=" + shlex.quote(str(fixture / "nginx/logrotate")),
     'Path("/proc/self/mountinfo")': f"Path({str(fixture / 'mountinfo')!r})",
 }.items():
     assert script.count(original) == 1
@@ -81,6 +83,7 @@ setup() {
   touch "$root/releases/v0.1.0/lpanel" "$root/data/acme/private-key" "$project/data/content" \
     "$project/compose.yaml" "$project/.env" "$fixture/outside/content" "$fixture/nginx/other.conf"
   printf '# 本文件由 LPanel 管理\n' > "$config"
+  printf '# 本文件由 LPanel 管理\n' > "$rotation"
   printf 'ExecStart=%s/current/lpanel serve --root %s\n' "$root" "$root" > "$fixture/units/lpanel.service"
   printf 'ExecStart=%s/current/lpanel renew --root %s\n' "$root" "$root" > "$fixture/units/lpanel-renew.service"
   printf 'Description=LPanel 自动检查证书续期\n' > "$fixture/units/lpanel-renew.timer"
@@ -109,6 +112,7 @@ uninstall() {
 setup
 uninstall $'y\nn\n'
 [[ ! -s "$fixture/calls" && -f "$project/data/content" && -f "$config" ]]
+[[ -f "$rotation" ]]
 [[ -L "$command_link" ]]
 
 uninstall $'\ny\n'
@@ -116,6 +120,7 @@ uninstall $'\ny\n'
 [[ ! -e "$root/current" && ! -L "$root/current" && ! -e "$root/releases" ]]
 [[ ! -L "$command_link" ]]
 [[ ! -e "$config" && ! -e "$fixture/units/lpanel.service" ]]
+[[ ! -e "$rotation" ]]
 if grep -q '^docker ' "$fixture/calls"; then
   echo '仅卸载面板时不应调用 Docker' >&2
   exit 1
@@ -125,9 +130,11 @@ uninstall ''
 [[ ! -s "$fixture/calls" ]]
 
 setup
+printf '# 自建规则\n' > "$rotation"
 rm -- "$command_link"
 ln -s "$fixture/outside/content" "$command_link"
 uninstall $'\ny\n'
+grep -q '自建规则' "$rotation"
 [[ "$(readlink "$command_link")" == "$fixture/outside/content" ]]
 
 setup

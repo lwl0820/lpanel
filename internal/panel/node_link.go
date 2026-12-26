@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -200,6 +201,7 @@ func (a *App) proxyNode(w http.ResponseWriter, r *http.Request) {
 			p.Out.URL.Path, p.Out.URL.RawPath = path, ""
 			// 主面板的登录 Cookie 和代理入口信息仅在本机使用。
 			p.Out.Header = make(http.Header)
+			p.Out.Header.Set("X-LPanel-Role", currentAccount(p.In).Role)
 			if contentType := p.In.Header.Get("Content-Type"); contentType != "" {
 				p.Out.Header.Set("Content-Type", contentType)
 			}
@@ -210,6 +212,11 @@ func (a *App) proxyNode(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if label := resp.Header.Get("X-LPanel-Operation"); label != "" {
+				if title, err := base64.RawURLEncoding.DecodeString(label); err == nil {
+					operationTitle(w, string(title))
+				}
+			}
 			header := make(http.Header)
 			header.Set("Cache-Control", "no-store")
 			header.Set("X-Content-Type-Options", "nosniff")

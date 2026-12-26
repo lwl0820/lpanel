@@ -11,6 +11,8 @@ const titles: Record<ToolFeature, string> = {
   time: '手动校时缺少 systemd-timesyncd', dns: '缺少 DNS 查询工具', files: '缺少文件复制工具',
   overview: '缺少处理器信息查询工具', sites: '缺少网站管理工具', certificates: '缺少证书管理工具',
   projects: '缺少编排工具', images: '缺少镜像管理工具',
+  mysql: '缺少 MySQL 导入导出工具', postgres: '缺少 PostgreSQL 导入导出工具',
+  statistics: '网站日志尚未自动轮换',
 }
 const props = defineProps<{ feature: ToolFeature; missing?: string[]; disabled?: boolean }>()
 const emit = defineEmits<{ installed: [] }>()
@@ -22,9 +24,17 @@ const error = ref('')
 const checkError = ref('')
 const showLog = ref(false)
 
+const title = computed(() => {
+  if (checkError.value) return '无法检查所需工具'
+  if (props.feature === 'statistics') return installing.value ? '正在启用自动轮换' : titles.statistics
+  if (installing.value) return '正在安装所需工具'
+  return error.value ? '安装未完成' : titles[props.feature]
+})
+
 const description = computed(() => {
   switch (props.feature) {
     case 'firewall': return '仅安装 UFW，启用防火墙需单独操作。'
+    case 'statistics': return tools.value.includes('logrotate.timer') ? '启动系统日志轮换定时器后，每天自动归档访问日志。' : '需要安装 ' + tools.value.join('、') + ' 并启用系统日志轮换定时器。'
     case 'time': return '安装后可立即同步时间，系统也可能开启自动校时。'
     case 'images': return '安装 Docker 后可管理本机镜像。'
     case 'projects': return tools.value.includes('docker') ? '需要安装 Docker 和 Compose 插件。' : '需要安装 Docker Compose 插件。'
@@ -42,6 +52,7 @@ const description = computed(() => {
 })
 
 const buttonText = computed(() => {
+  if (props.feature === 'statistics') return installing.value ? '启用中' : '启用自动轮换'
   if (installing.value) return '安装中'
   if (error.value) return '重试安装'
   if (props.feature === 'firewall') return '安装 UFW'
@@ -70,7 +81,7 @@ async function install() {
   operation.value = null
   try {
     const started = await systemTools.install(props.feature)
-    const result = await track(started, '安装工具', '所需工具已就绪')
+    const result = props.feature === 'statistics' ? await track(started, '启用自动轮换', '网站日志自动轮换已启用') : await track(started, '安装工具', '所需工具已就绪')
     if (result?.status === 'success') {
       detected.value = []
       emit('installed')
@@ -89,7 +100,7 @@ async function install() {
   <div v-if="tools.length || installing || checkError" class="banner tool-notice" :class="installing ? 'run' : error ? 'bad' : 'warn'" :role="error ? 'alert' : 'status'">
     <AppIcon :name="installing ? 'download' : 'alert'"/>
     <div class="txt">
-      <b>{{ checkError ? '无法检查所需工具' : installing ? '正在安装所需工具' : error ? '安装未完成' : titles[feature] }}</b>
+      <b>{{ title }}</b>
       <p>{{ checkError || error || description }}</p>
       <button v-if="error && operation?.log" type="button" class="link" :aria-expanded="showLog" @click="showLog = !showLog">{{ showLog ? '收起日志' : '查看日志' }}</button>
     </div>

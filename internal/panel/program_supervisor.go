@@ -124,7 +124,7 @@ func (a *App) programStatus(ctx context.Context, p Program) Program {
 	}
 	p.Status, p.StatusMessage, p.PID = "unknown", "无法读取程序状态", 0
 	if strings.HasPrefix(out, name+": ERROR (no such group)") {
-		p.StatusMessage = "Supervisor 未加载程序配置"
+		p.Status = "stopped"
 	} else if err != nil {
 		p.StatusMessage = err.Error()
 	}
@@ -245,8 +245,8 @@ func (a *App) programSupervisorFile(p Program) ([]byte, error) {
 command=%s
 directory=%s
 user=%s
-autostart=false
-autorestart=true
+autostart=%t
+autorestart=%t
 startsecs=1
 startretries=3
 stopasgroup=true
@@ -255,7 +255,7 @@ redirect_stderr=true
 stdout_logfile=%s
 stdout_logfile_maxbytes=10MB
 stdout_logfile_backups=0
-`, programSupervisorName(p.ID), strings.Join(command, " "), encodePath(p.Directory), p.RunUser, encodePath(logPath))
+`, programSupervisorName(p.ID), strings.Join(command, " "), encodePath(p.Directory), p.RunUser, p.Autostart, p.Autorestart, encodePath(logPath))
 	return []byte(content), nil
 }
 
@@ -272,33 +272,53 @@ func writeProgramSupervisorFile(path string, data []byte) error {
 	return os.Rename(file.Name(), path)
 }
 
-func (a *App) installProgramSupervisor(ctx context.Context, p Program) error {
+func (a *App) writeProgramConfig(p Program) ([]byte, error) {
 	uid, gid, err := programUser(p.RunUser)
 	if err != nil {
-		return err
-	}
-	if err = prepareProgramEntry(p); err != nil {
-		return err
+		return nil, err
 	}
 	content, err := a.programSupervisorFile(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if os.Geteuid() == 0 {
 		if err = os.Chown(p.Directory, uid, gid); err != nil {
-			return fmt.Errorf("无法将程序目录交给运行用户：%w", err)
+			return nil, fmt.Errorf("无法将程序目录交给运行用户：%w", err)
 		}
 	}
 	if err = os.MkdirAll(filepath.Dir(a.programLogPath(p.ID)), 0700); err != nil {
-		return err
+		return nil, err
 	}
 	path := a.programSupervisorPath(p.ID)
 	previous, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+		return nil, err
 	}
 	if err = writeProgramSupervisorFile(path, content); err != nil {
-		return fmt.Errorf("无法写入 Supervisor 配置，请确认已安装 Supervisor：%w", err)
+		return nil, fmt.Errorf("无法写入 Supervisor 配置，请确认已安装 Supervisor：%w", err)
+	}
+	return previous, nil
+}
+
+// Supervisor 开机时从磁盘读取配置。保存和恢复只同步文件，让当前进程继续运行。
+func (a *App) syncProgramConfig(p Program) error {
+	if !p.Autostart {
+		if _, err := os.Stat(a.programSupervisorPath(p.ID)); errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+	}
+	_, err := a.writeProgramConfig(p)
+	return err
+}
+
+func (a *App) installProgramSupervisor(ctx context.Context, p Program) error {
+	if err := prepareProgramEntry(p); err != nil {
+		return err
+	}
+	path := a.programSupervisorPath(p.ID)
+	previous, err := a.writeProgramConfig(p)
+	if err != nil {
+		return err
 	}
 	name := programSupervisorName(p.ID)
 	if _, err = a.supervisorCommand(ctx, "update", name); err == nil {
@@ -350,7 +370,12 @@ func (a *App) programAction(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, 502, "supervisor_error", err.Error())
 			return
 		}
-		if action == "restart" && a.programStatus(ctx, p).Status != "running" {
+		after := a.programStatus(ctx, p)
+		if p.Autostart && (after.Status == "starting" || (after.Status == "running" && (action == "start" || after.PID != status.PID))) {
+			WriteJSON(w, 200, after)
+			return
+		}
+		if action == "restart" && after.Status != "running" {
 			action = "start"
 		}
 	}

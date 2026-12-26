@@ -30,3 +30,21 @@ test('暂停保留当前采样，恢复立即刷新，退出页面后停止请�
     vi.useRealTimers()
   }
 })
+
+test('节点切换后，旧清单的返回值不会覆盖新清单', async () => {
+  const scope = effectScope()
+  try {
+    let finish!: (data: string) => void
+    const oldList = new Promise<string>(resolve => { finish = resolve })
+    const read = vi.fn().mockReturnValueOnce(oldList).mockResolvedValue('新清单')
+    const poll = scope.run(() => useMonitorPoll(read, '读取失败'))!
+    poll.refresh()
+    await nextTick()
+    await nextTick()
+    finish('旧清单')
+    await nextTick()
+    expect(poll.data.value).toBe('新清单')
+  } finally {
+    scope.stop()
+  }
+})

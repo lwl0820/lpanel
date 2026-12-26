@@ -27,7 +27,10 @@ var systemTools = map[string][]systemTool{
 	"files":        {{"cp", "coreutils"}},
 	"overview":     {{"lscpu", "util-linux"}},
 	"sites":        {{"nginx", "nginx"}, {"certbot", "certbot"}},
+	"statistics":   {{"logrotate", "logrotate"}, {"gzip", "gzip"}},
 	"certificates": {{"certbot", "certbot"}},
+	"mysql":        {{"mysql", "default-mysql-client"}, {"mysqldump", "default-mysql-client"}},
+	"postgres":     {{"psql", "postgresql-client"}, {"pg_dump", "postgresql-client"}},
 	"images":       {{"docker", "docker-ce"}},
 	"projects":     {{"docker", "docker-ce"}, {"docker compose", "docker-compose-plugin"}},
 }
@@ -81,6 +84,11 @@ func (a *App) missingSystemTools(ctx context.Context, feature string) ([]string,
 			missing = append(missing, tool.name)
 		}
 	}
+	if feature == "statistics" && len(missing) == 0 {
+		if _, err := a.Command(ctx, "systemctl", "is-active", "--quiet", "logrotate.timer"); err != nil {
+			missing = append(missing, "logrotate.timer")
+		}
+	}
 	return missing, nil
 }
 
@@ -116,9 +124,18 @@ func (a *App) installMissingTools(ctx context.Context, feature string) (string, 
 			packages = append(packages, tool.pkg)
 		}
 	}
-	log, err := a.installToolPackages(ctx, packages...)
-	if err != nil {
-		return log, err
+	var log string
+	if len(packages) > 0 {
+		log, err = a.installToolPackages(ctx, packages...)
+		if err != nil {
+			return log, err
+		}
+	}
+	if feature == "statistics" {
+		if err := a.enableLogrotateTimer(ctx); err != nil {
+			return log, err
+		}
+		log += "\n网站访问日志轮换已启用"
 	}
 	if feature == "time" {
 		// 安装前启动的 timedated 仍使用旧的校时服务列表，刷新后才能操作自动校时开关。

@@ -1,7 +1,7 @@
 import { ref, shallowRef, watch } from 'vue'
 import { errorText } from './format'
 
-export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string) {
+export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string, interval = 5000) {
   const data = shallowRef<T>()
   const error = ref('')
   const loading = ref(true)
@@ -15,14 +15,16 @@ export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fal
 
     async function refresh() {
       try {
-        data.value = await read(controller.signal)
+        const result = await read(controller.signal)
+        if (controller.signal.aborted) return
+        data.value = result
         error.value = ''
       } catch (e) {
         if (!controller.signal.aborted) error.value = errorText(e, fallback)
       } finally {
         if (!controller.signal.aborted) {
           loading.value = false
-          timer = setTimeout(refresh, 5000)
+          timer = setTimeout(refresh, interval)
         }
       }
     }

@@ -1,11 +1,15 @@
-export interface User { username: string }
+import { ref } from 'vue'
+export interface User { username: string; role: 'admin' | 'viewer' }
+export const readOnly = ref(false)
+export const canVisit = (path: string) => !readOnly.value || ['/', '/fleet', '/security', '/server/traffic', '/statistics'].includes(path)
 export interface LoginCaptcha { required: boolean; image?: string }
 export interface Operation { id: string; kind: string; status: 'queued' | 'running' | 'success' | 'failed'; log: string; error: string; created_at: string; updated_at: string }
 export class APIError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message) }
 }
 async function requestEndpoint<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const response = await fetch(endpoint, { ...options, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', ...options.headers } }).catch(() => {
+  const headers = options.body instanceof FormData ? options.headers : { 'Content-Type': 'application/json', ...options.headers }
+  const response = await fetch(endpoint, { ...options, credentials: 'same-origin', headers }).catch(() => {
     throw new APIError(0, 'network_error', '无法连接服务器，请检查网络后重试')
   })
   const body = await response.json().catch(() => {
@@ -27,7 +31,7 @@ export function hubRequest<T>(path: string, options?: RequestInit): Promise<T> {
 }
 export const auth = {
   me: () => hubRequest<User>('/auth/me'),
-  login: (username: string, password: string, loginPath?: string, captcha?: string) => requestEndpoint<User>(loginPath || '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password, captcha }) }),
+  login: (username: string, password: string, loginPath?: string, captcha?: string, code?: string) => requestEndpoint<User>(loginPath || '/api/v1/auth/login', { method: 'POST', body: JSON.stringify({ username, password, captcha, code }) }),
   captcha: (loginPath: string, refresh = false) => {
     const endpoint = loginPath ? `${loginPath}?captcha=1` : '/api/v1/auth/captcha'
     const refreshQuery = refresh ? (loginPath ? '&refresh=1' : '?refresh=1') : ''

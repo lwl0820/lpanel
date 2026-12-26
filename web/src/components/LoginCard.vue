@@ -5,7 +5,8 @@ import type { LoginCaptcha } from '../api'
 import AppIcon from './AppIcon.vue'
 import ServerStack from './ServerStack.vue'
 import ThemeButton from './ThemeButton.vue'
-defineProps<{ error: string; submitting: boolean; captcha: LoginCaptcha; captchaLoading: boolean; captchaError: string }>()
+defineProps<{ error: string; submitting: boolean; captcha: LoginCaptcha; captchaLoading: boolean; captchaError: string; totpRequired: boolean }>()
+const code = defineModel<string>('code', { required: true })
 const emit = defineEmits<{ submit: [username: string, password: string]; refreshCaptcha: [] }>()
 const captchaAnswer = defineModel<string>('captchaAnswer', { required: true })
 const username = ref('')
@@ -24,7 +25,7 @@ const host = window.location.host
       <form class="login-form" @submit.prevent="emit('submit', username.trim(), password)">
         <h1>登录控制台</h1>
         <p class="host"><AppIcon name="server"/>{{ host }}</p>
-        <label for="login-account">管理员账号</label>
+        <label for="login-account">账号</label>
         <el-input id="login-account" v-model="username" name="username" autocomplete="username" placeholder="请输入账号">
           <template #prefix><AppIcon name="user"/></template>
         </el-input>
@@ -32,6 +33,10 @@ const host = window.location.host
         <el-input id="login-password" v-model="password" name="password" autocomplete="current-password" type="password" show-password placeholder="请输入密码">
           <template #prefix><AppIcon name="lock"/></template>
         </el-input>
+        <template v-if="totpRequired">
+          <label for="login-totp">动态码</label>
+          <el-input id="login-totp" v-model="code" name="otp" autofocus autocomplete="one-time-code" inputmode="numeric" maxlength="6" placeholder="验证器中的 6 位数字"/>
+        </template>
         <template v-if="captcha.required">
           <label for="login-code">图片验证码</label>
           <div class="captcha-line">

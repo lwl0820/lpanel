@@ -87,7 +87,7 @@ const router = useRouter()
 onMounted(() => { void load() })
 async function reload() { loading.value = true; await load() }
 const domainsOf = (id: string) => bindings.value.filter(b => b.kind === 'project' && b.resource_id === id)
-const query = ref('')
+const query = ref(String(route.query.q || ''))
 const filter = ref('全部')
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
@@ -447,6 +447,7 @@ watch(() => route.query.new, (value) => {
                         {{ containerStates[container.State].action === 'start' ? '启动' : '停止' }}
                       </el-button>
                       <el-button size="small" :disabled="!container.ID" @click="openLogs(item,container)">查看日志</el-button>
+                      <router-link v-if="container.State === 'running'" class="link" :to="{ path: '/terminal', query: { container: container.ID, name: container.Name } }">终端</router-link>
                     </div>
                   </td>
                 </tr>

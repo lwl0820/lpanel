@@ -28,6 +28,9 @@ const (
 type nodeInfo struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Group     string `json:"group"`
+	Tags      string `json:"tags"`
+	Note      string `json:"note"`
 	State     string `json:"state"`
 	Address   string `json:"address"`
 	LastSeen  string `json:"last_seen"`
@@ -55,36 +58,73 @@ CREATE TABLE IF NOT EXISTS agent_connection (
 	if err != nil {
 		return err
 	}
+	for _, column := range []string{"group_name", "tags", "note"} {
+		if err := a.ensureColumn("nodes", column, "TEXT NOT NULL DEFAULT ''"); err != nil {
+			return err
+		}
+	}
 	a.nodes.online = make(map[string]*nodeLink)
 	a.Mux.Handle("GET /api/v1/nodes", a.RequireAuth(http.HandlerFunc(a.listNodes)))
 	a.Mux.Handle("POST /api/v1/nodes", a.RequireAuth(http.HandlerFunc(a.issueNodeCommand)))
+	a.Mux.Handle("PUT /api/v1/nodes/{id}", a.RequireAuth(http.HandlerFunc(a.editNode)))
 	a.Mux.Handle("POST /api/v1/nodes/{id}/command", a.RequireAuth(http.HandlerFunc(a.issueNodeCommand)))
 	a.Mux.Handle("POST /api/v1/nodes/batch", a.RequireAuth(http.HandlerFunc(a.batchNodes)))
 	a.Mux.Handle("/api/v1/nodes/{id}/proxy/{path...}", a.RequireAuth(http.HandlerFunc(a.proxyNode)))
 	return nil
 }
 
+func (a *App) editNode(w http.ResponseWriter, r *http.Request) {
+	var input nodeInfo
+	if !ReadJSON(w, r, &input) {
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" {
+		WriteError(w, 400, "invalid_node_name", "请填写节点名称")
+		return
+	}
+	tags := strings.Fields(strings.NewReplacer("，", " ", ",", " ").Replace(input.Tags))
+	err := a.DB.QueryRowContext(r.Context(), `UPDATE nodes SET name=?,group_name=?,tags=?,note=? WHERE id=? RETURNING id`,
+		input.Name, strings.TrimSpace(input.Group), strings.Join(tags, ", "), strings.TrimSpace(input.Note), r.PathValue("id")).Scan(&input.ID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		WriteError(w, 404, "not_found", "节点不存在")
+	case isUniqueConstraint(err):
+		WriteError(w, 409, "node_exists", "节点名称已使用，请换一个名称")
+	case err != nil:
+		WriteError(w, 500, "nodes_error", "保存节点失败")
+	default:
+		WriteJSON(w, 200, map[string]string{"id": input.ID})
+	}
+}
+
 func (a *App) listNodes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	rows, err := a.DB.QueryContext(r.Context(), `SELECT id,name,expires_at,address,last_seen,hostname,arch,version
-FROM nodes ORDER BY rowid DESC`)
+	items, err := a.panelNodes(r.Context())
 	if err != nil {
 		WriteError(w, 500, "nodes_error", "读取节点失败")
 		return
+	}
+	WriteJSON(w, 200, map[string]any{"nodes": items, "local": a.nodeStatus(r.Context())})
+}
+
+func (a *App) panelNodes(ctx context.Context) ([]nodeInfo, error) {
+	rows, err := a.DB.QueryContext(ctx, `SELECT id,name,expires_at,address,last_seen,hostname,arch,version,group_name,tags,note
+FROM nodes ORDER BY rowid DESC`)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	items := []nodeInfo{}
 	for rows.Next() {
 		var n nodeInfo
-		if err := rows.Scan(&n.ID, &n.Name, &n.ExpiresAt, &n.Address, &n.LastSeen, &n.Hostname, &n.Arch, &n.Version); err != nil {
-			WriteError(w, 500, "nodes_error", "读取节点失败")
-			return
+		if err := rows.Scan(&n.ID, &n.Name, &n.ExpiresAt, &n.Address, &n.LastSeen, &n.Hostname, &n.Arch, &n.Version, &n.Group, &n.Tags, &n.Note); err != nil {
+			return nil, err
 		}
 		items = append(items, n)
 	}
-	if rows.Err() != nil {
-		WriteError(w, 500, "nodes_error", "读取节点失败")
-		return
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	now := time.Now().Unix()
@@ -104,7 +144,7 @@ FROM nodes ORDER BY rowid DESC`)
 		}
 	}
 	a.nodes.mu.Unlock()
-	WriteJSON(w, 200, map[string]any{"nodes": items, "local": a.nodeStatus(r.Context())})
+	return items, nil
 }
 
 func hubOrigin(raw string) (string, error) {
@@ -262,6 +302,11 @@ func (a *App) batchNodes(w http.ResponseWriter, r *http.Request) {
 		}
 		seen[id] = true
 	}
+	names := make([]string, len(input.IDs))
+	for i, id := range input.IDs {
+		names[i] = a.nodeName(id)
+	}
+	operationTitle(w, map[string]string{"delete": "删除节点", "upgrade": "升级节点"}[input.Action]+" · "+strings.Join(names, "、"))
 	results := make([]nodeResult, len(input.IDs))
 	var wg sync.WaitGroup
 	for i, id := range input.IDs {
@@ -283,28 +328,34 @@ func (a *App) batchNodes(w http.ResponseWriter, r *http.Request) {
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(r.Context(), 55*time.Second)
 			defer cancel()
-			conn := a.nodes.client(id)
-			if conn == nil {
-				result.Status, result.Message = "failed", "节点未连接，无法升级"
-				return
-			}
-			var state UpgradeState
-			if err := nodeRequest(ctx, conn, "POST", "/api/v1/system/updates/check", &state); err != nil {
-				result.Status, result.Message = "failed", err.Error()
-				return
-			}
-			if !state.Available {
-				result.Status, result.Message = "current", "已是最新版本"
-				return
-			}
-			var op Operation
-			if err := nodeRequest(ctx, conn, "POST", "/api/v1/system/updates/upgrade", &op); err != nil {
-				result.Status, result.Message = "failed", err.Error()
-				return
-			}
-			result.Status, result.Message, result.OperationID = "running", "正在升级到 "+state.Latest, op.ID
+			*result = a.startNodeUpgrade(ctx, id)
 		})
 	}
 	wg.Wait()
 	WriteJSON(w, 200, map[string]any{"results": results})
+}
+
+func (a *App) startNodeUpgrade(ctx context.Context, id string) (result nodeResult) {
+	result.ID = id
+	conn := a.nodes.client(id)
+	if conn == nil {
+		result.Status, result.Message = "failed", "节点未连接，无法升级"
+		return
+	}
+	var state UpgradeState
+	if err := nodeRequest(ctx, conn, "POST", "/api/v1/system/updates/check", &state); err != nil {
+		result.Status, result.Message = "failed", err.Error()
+		return
+	}
+	if !state.Available {
+		result.Status, result.Message = "current", "已是最新版本"
+		return
+	}
+	var op Operation
+	if err := nodeRequest(ctx, conn, "POST", "/api/v1/system/updates/upgrade", &op); err != nil {
+		result.Status, result.Message = "failed", err.Error()
+		return
+	}
+	result.Status, result.Message, result.OperationID = "running", "正在升级到 "+state.Latest, op.ID
+	return result
 }

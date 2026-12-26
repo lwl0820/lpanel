@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
-import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage } from 'element-plus'
+import { useRoute } from 'vue-router'
+import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElSwitch } from 'element-plus'
 import { domains } from '../domain-api'
 import { errorText, formatBytes } from '../format'
 import { programs, type Program, type ProgramAction, type ProgramPort, type ProgramRuntime, type ProgramSettings } from '../programs-api'
@@ -23,6 +24,7 @@ const statuses = {
 const actionLabels = { start: '启动', stop: '停止', restart: '重启' }
 
 const entries = ref<Program[]>([])
+const route = useRoute()
 const selectedId = ref('')
 const current = computed(() => entries.value.find(item => item.id === selectedId.value))
 const loading = ref(true)
@@ -33,7 +35,7 @@ const refresh = ref(0)
 const runtime = ref<ProgramRuntime>()
 const runtimeError = ref('')
 const tab = ref('logs')
-const settings = reactive<ProgramSettings>({ name: '', entry: '', args: '', run_user: '' })
+const settings = reactive<ProgramSettings>({ name: '', entry: '', args: '', run_user: '', autostart: false, autorestart: true })
 const saving = ref(false)
 const settingsError = ref('')
 const pendingAction = ref<ProgramAction>()
@@ -83,7 +85,7 @@ async function load() {
     const result = await programs.list()
     entries.value = result.programs
     dependencyError.value = result.dependency_error
-    if (!current.value) selectProgram(entries.value[0]?.id ?? '')
+    if (!current.value) selectProgram(entries.value.find(p => p.id === route.query.id)?.id ?? entries.value[0]?.id ?? '')
   } catch (e) {
     listError.value = errorText(e, '读取程序列表失败')
   } finally {
@@ -113,8 +115,8 @@ watch(selectedId, () => {
   settingsError.value = ''
   actionError.value = ''
   if (current.value) {
-    const { name, entry, args, run_user } = current.value
-    Object.assign(settings, { name, entry, args, run_user })
+    const { name, entry, args, run_user, autostart, autorestart } = current.value
+    Object.assign(settings, { name, entry, args, run_user, autostart, autorestart })
   }
 })
 
@@ -220,8 +222,8 @@ async function saveSettings() {
     const updated = await programs.save(id, { ...settings })
     apply(updated)
     if (selectedId.value === id) {
-      const { name, entry, args, run_user } = updated
-      Object.assign(settings, { name, entry, args, run_user })
+      const { name, entry, args, run_user, autostart, autorestart } = updated
+      Object.assign(settings, { name, entry, args, run_user, autostart, autorestart })
     }
     ElMessage.success('启动设置已保存')
   } catch (e) {
@@ -391,6 +393,14 @@ async function bindingDone(result: BindResult) {
                   <el-input v-model="settings.run_user" :disabled="saving"/>
                   <p class="hint">使用服务器上已有的非特权用户。更换用户后，请核对已有文件和子目录的读写权限，确保新用户可以进入程序所需目录。</p>
                 </el-form-item>
+                <el-form-item label="开机自启">
+                  <el-switch v-model="settings.autostart" :disabled="saving" aria-label="开机自启"/>
+                  <p class="hint">随 Supervisor 启动。请确保系统已启用 Supervisor 服务。</p>
+                </el-form-item>
+                <el-form-item label="退出后自动重启">
+                  <el-switch v-model="settings.autorestart" :disabled="saving" aria-label="退出后自动重启"/>
+                  <p class="hint">进程自行退出或崩溃时重新启动，手动停止时保持关闭。</p>
+                </el-form-item>
                 <p v-if="status === 'running'" class="hint">保存后，重启程序即可应用新设置。</p>
                 <p v-if="settingsError" role="alert" class="form-error">{{ settingsError }}</p>
                 <el-button type="primary" native-type="submit" :loading="saving">保存设置</el-button>
@@ -411,7 +421,7 @@ async function bindingDone(result: BindResult) {
     </template>
     <el-form v-else label-position="top" @submit.prevent="submitDialog">
       <el-form-item label="程序名称" required><el-input v-model="dialogName" :disabled="submitting" autofocus/></el-form-item>
-      <p v-if="dialog === 'copy'" class="hint">复制工作目录和启动设置。副本初始为停止状态，域名仍归原程序。</p>
+      <p v-if="dialog === 'copy'" class="hint">复制工作目录和启动设置。副本保持停止并关闭开机自启，域名仍归原程序。</p>
     </el-form>
     <p v-if="dialogError" role="alert" class="form-error">{{ dialogError }}</p>
     <template #footer>

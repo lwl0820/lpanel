@@ -23,17 +23,25 @@ type Program struct {
 	Entry         string `json:"entry"`
 	Args          string `json:"args"`
 	RunUser       string `json:"run_user"`
+	Autostart     bool   `json:"autostart"`
+	Autorestart   bool   `json:"autorestart"`
 	Status        string `json:"status"`
 	StatusMessage string `json:"status_message"`
 	PID           int    `json:"pid"`
 }
 
-const programColumns = "id,name,entry,args,run_user"
+const programColumns = "id,name,entry,args,run_user,autostart,autorestart"
 
 func (a *App) registerPrograms() error {
 	if _, err := a.DB.Exec(`CREATE TABLE IF NOT EXISTS programs (
 		id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, entry TEXT NOT NULL, args TEXT NOT NULL, run_user TEXT NOT NULL
 	)`); err != nil {
+		return err
+	}
+	if err := a.ensureColumn("programs", "autostart", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	if err := a.ensureColumn("programs", "autorestart", "INTEGER NOT NULL DEFAULT 1"); err != nil {
 		return err
 	}
 	for pattern, handler := range map[string]http.HandlerFunc{
@@ -78,7 +86,7 @@ func checkProgramDirectoryPath(path string) error {
 
 func (a *App) scanProgram(row interface{ Scan(...any) error }) (Program, error) {
 	var p Program
-	err := row.Scan(&p.ID, &p.Name, &p.Entry, &p.Args, &p.RunUser)
+	err := row.Scan(&p.ID, &p.Name, &p.Entry, &p.Args, &p.RunUser, &p.Autostart, &p.Autorestart)
 	p.Directory = a.programDirectory(p.ID)
 	return p, err
 }
@@ -111,6 +119,11 @@ func (a *App) listPrograms(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 500, "program_error", "读取程序列表失败")
 		return
 	}
+	dependencyError := a.populateProgramStatus(ctx, items)
+	WriteJSON(w, 200, map[string]any{"programs": items, "dependency_error": dependencyError})
+}
+
+func (a *App) populateProgramStatus(ctx context.Context, items []Program) string {
 	dependencyError := ""
 	if err := a.checkProgramSupervisor(ctx); err != nil {
 		dependencyError = err.Error()
@@ -130,7 +143,7 @@ func (a *App) listPrograms(w http.ResponseWriter, r *http.Request) {
 			if line := statuses[programSupervisorName(p.ID)]; line != "" {
 				items[i] = supervisorProgramStatus(p, line)
 			} else {
-				if _, statErr := os.Stat(a.programSupervisorPath(p.ID)); errors.Is(statErr, os.ErrNotExist) {
+				if _, statErr := os.Stat(a.programSupervisorPath(p.ID)); errors.Is(statErr, os.ErrNotExist) || (p.Autostart && (err == nil || out != "")) {
 					items[i].Status = "stopped"
 				} else if err != nil && out == "" {
 					items[i].Status, items[i].StatusMessage = "unknown", "无法读取程序状态"
@@ -140,7 +153,7 @@ func (a *App) listPrograms(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	WriteJSON(w, 200, map[string]any{"programs": items, "dependency_error": dependencyError})
+	return dependencyError
 }
 
 func (a *App) requireProgram(w http.ResponseWriter, r *http.Request) (Program, bool) {
@@ -193,7 +206,7 @@ func (a *App) createProgram(w http.ResponseWriter, r *http.Request) {
 	if !ReadJSON(w, r, &input) {
 		return
 	}
-	p := Program{Name: strings.TrimSpace(input.Name)}
+	p := Program{Name: strings.TrimSpace(input.Name), Autorestart: true}
 	if p.Name == "" {
 		WriteError(w, 400, "invalid_program", "请输入程序名称")
 		return
@@ -262,7 +275,7 @@ func (a *App) addProgram(ctx context.Context, p *Program, sourceDirectory string
 			return 0, err
 		}
 	}
-	if _, err = a.DB.ExecContext(ctx, "INSERT INTO programs("+programColumns+") VALUES(?,?,?,?,?)", p.ID, p.Name, p.Entry, p.Args, p.RunUser); err != nil {
+	if _, err = a.DB.ExecContext(ctx, "INSERT INTO programs("+programColumns+") VALUES(?,?,?,?,?,?,?)", p.ID, p.Name, p.Entry, p.Args, p.RunUser, p.Autostart, p.Autorestart); err != nil {
 		return 0, err
 	}
 	kept = true
@@ -271,10 +284,12 @@ func (a *App) addProgram(ctx context.Context, p *Program, sourceDirectory string
 
 func (a *App) updateProgram(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name    string `json:"name"`
-		Entry   string `json:"entry"`
-		Args    string `json:"args"`
-		RunUser string `json:"run_user"`
+		Name        string `json:"name"`
+		Entry       string `json:"entry"`
+		Args        string `json:"args"`
+		RunUser     string `json:"run_user"`
+		Autostart   *bool  `json:"autostart"`
+		Autorestart *bool  `json:"autorestart"`
 	}
 	if !ReadJSON(w, r, &input) {
 		return
@@ -284,6 +299,13 @@ func (a *App) updateProgram(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.requireProgram(w, r)
 	if !ok {
 		return
+	}
+	previous := p
+	if input.Autostart != nil {
+		p.Autostart = *input.Autostart
+	}
+	if input.Autorestart != nil {
+		p.Autorestart = *input.Autorestart
 	}
 	p.Name, p.Entry, p.Args, p.RunUser = strings.TrimSpace(input.Name), strings.TrimSpace(input.Entry), input.Args, strings.TrimSpace(input.RunUser)
 	if p.Name == "" {
@@ -298,14 +320,32 @@ func (a *App) updateProgram(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "invalid_program", err.Error())
 		return
 	}
-	if p.Entry != "" {
+	if p.Entry != "" || p.Autostart {
 		if err := prepareProgramEntry(p); err != nil {
 			WriteError(w, 400, "invalid_program", err.Error())
 			return
 		}
 	}
 	ctx := r.Context()
-	if _, err := a.DB.ExecContext(ctx, "UPDATE programs SET name=?,entry=?,args=?,run_user=? WHERE id=?", p.Name, p.Entry, p.Args, p.RunUser, p.ID); err != nil {
+	tx, err := a.DB.BeginTx(ctx, nil)
+	if err != nil {
+		writeProgramSaveError(w, "保存启动设置失败", err)
+		return
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE programs SET name=?,entry=?,args=?,run_user=?,autostart=?,autorestart=? WHERE id=?", p.Name, p.Entry, p.Args, p.RunUser, p.Autostart, p.Autorestart, p.ID); err != nil {
+		writeProgramSaveError(w, "保存启动设置失败", err)
+		return
+	}
+	config := p
+	if p.Entry == "" {
+		config.Entry = previous.Entry
+	}
+	if err := a.syncProgramConfig(config); err != nil {
+		writeProgramSaveError(w, "保存启动设置失败", err)
+		return
+	}
+	if err := tx.Commit(); err != nil {
 		writeProgramSaveError(w, "保存启动设置失败", err)
 		return
 	}
@@ -330,6 +370,7 @@ func (a *App) copyProgram(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "invalid_program", "请输入副本名称")
 		return
 	}
+	p.Autostart = false
 	skipped, err := a.addProgram(r.Context(), &p, p.Directory)
 	if err != nil {
 		writeProgramSaveError(w, "复制程序失败", err)

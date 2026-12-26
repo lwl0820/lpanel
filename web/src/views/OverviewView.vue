@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { readOnly } from '../api'
 import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import { projects, type Project } from '../projects-api'
 import { sites, type Site } from '../sites-api'
@@ -36,7 +37,7 @@ async function load() {
     data.value = { projects: p, sites: s, bindings: b, access, upgrade }; now.value = new Date()
   } catch (e) { data.value = null; loadError.value = errorText(e, '读取概览失败') } finally { loading.value = false }
 }
-onMounted(load)
+onMounted(() => { if (!readOnly.value) void load() })
 async function reload() { loading.value = true; await load() }
 const bound = (kind: Binding['kind'], id: string) => data.value?.bindings.some(b => b.kind === kind && b.resource_id === id)
 const todos = computed(() => data.value ? overviewTodos(data.value.bindings, data.value.upgrade, now.value) : [])
@@ -63,7 +64,13 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 </script>
 
 <template>
-  <div class="page home">
+  <div v-if="readOnly" class="page home">
+    <PageHeader title="概览"><router-link to="/fleet" class="link">查看全部节点<AppIcon name="arrow"/></router-link></PageHeader>
+    <MonitorSummary :data="summary" :error="summaryError"/>
+    <MonitorHistory/>
+    <MonitorDisks/>
+  </div>
+  <div v-else class="page home">
     <PageHeader title="概览">
       <span v-if="summary && !summaryError" class="sample-time">采样于 {{ formatSampleTime(summary.at) }}</span>
       <router-link class="link" to="/server/processes">实时进程<AppIcon name="arrow"/></router-link>

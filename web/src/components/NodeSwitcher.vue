@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { watchEffect } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
-import { nodeID } from '../api'
+import { nodeID, readOnly } from '../api'
 import { activeNode, nodeHome, nodes } from '../nodes-api'
 import { useMonitorPoll } from '../useMonitorPoll'
 import AppIcon from './AppIcon.vue'
@@ -32,7 +32,7 @@ function switchTo(id: string) {
     <span v-if="error" class="danger" role="alert">{{ error }}</span>
     <span v-else-if="!loading && activeNode?.state !== 'online'" class="pill warn">{{ activeNode ? '离线' : '已删除' }}</span>
     <span v-else class="address">{{ activeNode?.address }}</span>
-    <a class="link" href="/nodes">返回节点管理<AppIcon name="arrow"/></a>
+    <a class="link" :href="readOnly ? '/fleet' : '/nodes'">{{ readOnly ? '全局概览' : '返回节点管理' }}<AppIcon name="arrow"/></a>
   </div>
 </template>
 

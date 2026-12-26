@@ -43,7 +43,7 @@ const router = useRouter()
 onMounted(() => { void load(); if (route.query.new) { edit(); void router.replace('/sites') } })
 async function reload() { loading.value = true; await load() }
 const domainsOf = (id: string) => bindings.value.filter(b => b.kind === 'site' && b.resource_id === id)
-const query = ref('')
+const query = ref(String(route.query.q || ''))
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
   return items.value.filter(item => [item.identifier, item.directory, item.note, ...domainsOf(item.id).map(b => b.domain)]

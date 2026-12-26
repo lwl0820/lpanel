@@ -3,7 +3,7 @@ import { onMounted, ref, watchEffect } from 'vue'
 import { ElConfigProvider, ElMessage } from 'element-plus'
 import { useRoute } from 'vue-router'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import { APIError, auth, type LoginCaptcha, type User } from './api'
+import { APIError, auth, canVisit, readOnly, type LoginCaptcha, type User } from './api'
 import { errorText } from './format'
 import { LOGIN_TITLE, pageTitle } from './router'
 import { activeNode } from './nodes-api'
@@ -20,6 +20,8 @@ const captcha = ref<LoginCaptcha>({ required: false })
 const captchaAnswer = ref('')
 const captchaLoading = ref(false)
 const captchaError = ref('')
+const totpRequired = ref(false)
+const code = ref('')
 watchEffect(() => {
   const prefix = activeNode.value ? `${activeNode.value.name} · ` : ''
   document.title = user.value ? prefix + pageTitle(route) : LOGIN_TITLE
@@ -31,6 +33,7 @@ onMounted(async () => {
       window.location.replace('/')
       return
     }
+    readOnly.value = currentUser.role === 'viewer'
     user.value = currentUser
   } catch (e) {
     const guest = e instanceof APIError && (e.status === 401 || (props.loginPath && e.status === 404))
@@ -54,18 +57,23 @@ async function loadCaptcha(refresh = false) {
 }
 async function login(username: string, password: string) {
   if (submitting.value || captchaLoading.value || (captcha.value.required && !captcha.value.image)) return
-  if (!username || !password) { error.value = '请输入管理员账号和密码'; return }
+  if (!username || !password) { error.value = '请输入账号和密码'; return }
   submitting.value = true; error.value = ''
   try {
-    const currentUser = await auth.login(username, password, props.loginPath, captchaAnswer.value.trim() || undefined)
+    const currentUser = await auth.login(username, password, props.loginPath, captchaAnswer.value.trim() || undefined, code.value.trim() || undefined)
     if (props.loginPath) {
       window.location.replace('/')
       return
     }
+    readOnly.value = currentUser.role === 'viewer'
     user.value = currentUser
   } catch (e) {
     error.value = errorText(e, '登录失败')
-    if (captcha.value.required || (e instanceof APIError && ['invalid_credentials', 'captcha_required', 'invalid_captcha'].includes(e.code))) {
+    if (e instanceof APIError && ['totp_required', 'invalid_totp'].includes(e.code)) {
+      totpRequired.value = true
+      code.value = ''
+    }
+    if (captcha.value.required || (e instanceof APIError && ['invalid_credentials', 'captcha_required', 'invalid_captcha', 'invalid_totp'].includes(e.code))) {
       captcha.value = { required: true }
       await loadCaptcha()
     }
@@ -87,10 +95,11 @@ async function logout() {
 <template>
   <el-config-provider :locale="zhCn">
     <div v-if="loading" class="boot" role="status"><AppIcon name="logo"/>正在连接面板…</div>
-    <LoginCard v-else-if="!user" v-model:captcha-answer="captchaAnswer" :error="error" :submitting="submitting"
+    <LoginCard v-else-if="!user" v-model:captcha-answer="captchaAnswer" v-model:code="code" :totp-required="totpRequired" :error="error" :submitting="submitting"
       :captcha="captcha" :captcha-loading="captchaLoading" :captcha-error="captchaError" @refresh-captcha="loadCaptcha(true)" @submit="login"/>
     <WorkspaceShell v-else :username="user.username" @logout="logout">
-      <router-view/>
+      <router-view v-if="canVisit(route.path)"/>
+      <section v-else class="panel panel-b">当前为只读账号。<router-link class="link" to="/">查看服务器概览</router-link></section>
     </WorkspaceShell>
   </el-config-provider>
 </template>

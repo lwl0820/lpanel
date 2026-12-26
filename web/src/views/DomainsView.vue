@@ -71,7 +71,7 @@ function target(b: Binding) {
   const site = siteList.value.find(s => s.id === b.resource_id)
   return { name: site?.identifier ?? '已删除的网站', detail: b.directory || site?.directory || '' }
 }
-const query = ref('')
+const query = ref(String(route.query.q || ''))
 const filter = ref('全部')
 const rows = computed(() => items.value.map(binding => {
   const days = daysLeft(binding.expires_at, now.value)

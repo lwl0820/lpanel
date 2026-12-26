@@ -63,7 +63,7 @@ func TestProgramLifecycleAndCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 			if groups[group] != string(data) {
-				running[group] = false
+				running[group] = strings.Contains(string(data), "autostart=true")
 			}
 			groups[group] = string(data)
 			return nil, nil
@@ -142,13 +142,23 @@ func TestProgramLifecycleAndCopy(t *testing.T) {
 		t.Fatalf("重启后未应用新参数：%+v\n%s", p, groups[group])
 	}
 
+	input.Autostart, input.Autorestart = true, false
+	settings(path, input, http.StatusOK, &p)
+	pending, err := os.ReadFile(a.programSupervisorPath(p.ID))
+	if err != nil || !strings.Contains(string(pending), "autostart=true\nautorestart=false") || !running[group] {
+		t.Fatalf("开机策略未落盘或影响当前进程：%s %v", pending, err)
+	}
+	send("GET", path, "", http.StatusOK, &p)
+	if !p.Autostart || p.Autorestart {
+		t.Fatal("开机和退出重启策略未独立保存")
+	}
 	var copied struct {
 		Program      Program `json:"program"`
 		SkippedLinks int     `json:"skipped_links"`
 	}
 	send("POST", path+"/copy", `{"name":"副本"}`, http.StatusCreated, &copied)
 	copy := copied.Program
-	if copy.Directory == p.Directory || copy.Status != "stopped" || copy.Entry != p.Entry ||
+	if copy.Autostart || copy.Autorestart || copy.Directory == p.Directory || copy.Status != "stopped" || copy.Entry != p.Entry ||
 		copy.Args != p.Args || copy.RunUser != p.RunUser || copied.SkippedLinks != 1 || len(groups) != 1 {
 		t.Fatalf("副本未独立保存：%+v", copied)
 	}
@@ -161,6 +171,19 @@ func TestProgramLifecycleAndCopy(t *testing.T) {
 	send("POST", path+"/actions/stop", "", http.StatusOK, &p)
 	if p.Status != "stopped" || p.PID != 0 {
 		t.Fatalf("停止后状态未更新：%+v", p)
+	}
+	send("POST", path+"/actions/start", "", http.StatusOK, &p)
+	input.Autostart = false
+	settings(path, input, http.StatusOK, &p)
+	pending, err = os.ReadFile(a.programSupervisorPath(p.ID))
+	if err != nil || !strings.Contains(string(pending), "autostart=false\nautorestart=false") {
+		t.Fatalf("关闭开机自启后配置仍然生效：%s %v", pending, err)
+	}
+	input.Autorestart = true
+	settings(path, input, http.StatusOK, &p)
+	pending, err = os.ReadFile(a.programSupervisorPath(p.ID))
+	if err != nil || !strings.Contains(string(pending), "autostart=false\nautorestart=true") || !running[group] {
+		t.Fatalf("单独切换退出后自动重启未更新配置或中断进程：%s %v", pending, err)
 	}
 	send("DELETE", path, "", http.StatusOK, nil)
 	if _, err := os.Stat(entry); err != nil || len(groups) != 0 {

@@ -200,9 +200,16 @@ func validateSiteIdentifier(identifier string) error {
 	return nil
 }
 
-func validateSiteDirectory(directory string) error {
+func validateSitePath(directory string) error {
 	if !filepath.IsAbs(directory) || strings.ContainsAny(directory, "\n\r\"$;") {
 		return errors.New("请输入有效的服务器绝对目录")
+	}
+	return nil
+}
+
+func validateSiteDirectory(directory string) error {
+	if err := validateSitePath(directory); err != nil {
+		return err
 	}
 	info, err := os.Stat(directory)
 	if err != nil || !info.IsDir() {

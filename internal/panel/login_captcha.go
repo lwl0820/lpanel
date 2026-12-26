@@ -21,7 +21,8 @@ const (
 func loginClientIP(r *http.Request) netip.Addr {
 	remote, _ := netip.ParseAddrPort(r.RemoteAddr)
 	ip := remote.Addr().WithZone("").Unmap()
-	if ip.IsLoopback() && r.Header.Get("X-LPanel-Proxy") == loginProxyVersion {
+	proxy := r.Header.Get("X-LPanel-Proxy")
+	if ip.IsLoopback() && (proxy == loginProxyVersion || r.URL.Path == firewallAPI+"/enable" && proxy == "2" || r.URL.Path == mcpPath && proxy == "1") {
 		if forwarded, err := netip.ParseAddr(r.Header.Get("X-LPanel-Client-IP")); err == nil {
 			return forwarded.WithZone("").Unmap()
 		}

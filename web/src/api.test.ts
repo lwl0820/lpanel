@@ -1,6 +1,25 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { APIError, auth, request } from './api'
+import { APIError, auth, canVisit, readOnly, request } from './api'
 afterEach(() => vi.unstubAllGlobals())
+test('只读账号可看汇总和管理自身安全，禁止进入运维、日志、文件和终端', () => {
+  readOnly.value = true
+  try {
+    expect(['/', '/security', '/fleet', '/statistics', '/server/traffic'].every(canVisit)).toBe(true)
+    expect(['/fleet/operations', '/logs', '/server/files', '/terminal', '/databases', '/tasks'].some(canVisit)).toBe(false)
+  } finally {
+    readOnly.value = false
+  }
+})
+test('上传文件时由浏览器设置表单边界', async () => {
+  const fetch = vi.fn().mockResolvedValue(Response.json({}))
+  vi.stubGlobal('fetch', fetch)
+  const body = new FormData()
+  body.set('file', '测试')
+  await request('/fleet/run', { method: 'POST', body })
+  const options = fetch.mock.calls[0][1]
+  expect(options.body).toBe(body)
+  expect(new Headers(options.headers).has('content-type')).toBe(false)
+})
 test('登录通过同源会话发送账号密码', async () => {
   const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ username: '管理员' }), { status: 200 }))
   vi.stubGlobal('fetch', fetch)

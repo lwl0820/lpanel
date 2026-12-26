@@ -169,7 +169,7 @@ func TestLoginCaptchaRequiredBeforeSessionCommit(t *testing.T) {
 	if _, err := a.DB.ExecContext(ctx, recordLoginFailureSQL, ip.String()); err != nil {
 		t.Fatal(err)
 	}
-	status, failure := a.saveLoginSession(ctx, ip, false, "管理员", hash, "测试会话", time.Now().Add(time.Hour))
+	status, failure := a.saveLoginSession(ctx, ip, false, "管理员", hash, "测试会话", time.Now().Add(time.Hour), "", "")
 	if status != http.StatusUnauthorized || failure.Code != "captcha_required" {
 		t.Fatalf("免验证码的请求仍可创建会话：%d %+v", status, failure)
 	}

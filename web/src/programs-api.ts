@@ -7,6 +7,8 @@ export interface Program {
   entry: string
   args: string
   run_user: string
+  autostart: boolean
+  autorestart: boolean
   status: 'running' | 'stopped' | 'starting' | 'stopping' | 'failed' | 'unknown'
   status_message: string
   pid: number
@@ -22,7 +24,7 @@ export interface ProgramRuntime {
   message: string
 }
 
-export type ProgramSettings = Pick<Program, 'name' | 'entry' | 'args' | 'run_user'>
+export type ProgramSettings = Pick<Program, 'name' | 'entry' | 'args' | 'run_user' | 'autostart' | 'autorestart'>
 export type ProgramAction = 'start' | 'stop' | 'restart'
 
 const path = (id: string) => `/programs/${encodeURIComponent(id)}`

@@ -21,3 +21,4 @@ export function formatBytes(bytes: number) {
 export const formatPercent = (percent: number | null) => percent === null ? '暂不可用' : `${capacityFormat.format(percent)}%`
 export const usagePercent = (used: number, total: number) => total > 0 ? used / total * 100 : null
 export const formatSampleTime = (at: number) => new Date(at * 1000).toLocaleTimeString('zh-CN', { hour12: false })
+export const formatUnix = (at: number) => at ? formatTime(new Date(at * 1000).toISOString()) : '—'

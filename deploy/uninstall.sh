@@ -13,6 +13,7 @@ root=/opt/lpanel
 command_link=/usr/local/bin/lpanel
 unit_dir=/etc/systemd/system
 nginx_conf=/etc/nginx/conf.d/lpanel.conf
+rotation_conf=/etc/logrotate.d/lpanel
 database="$root/data/panel.db"
 projects_dir="$root/data/projects"
 [[ ! -L "$root" ]] || fail "安装目录是符号链接，请手动处理：$root"
@@ -168,6 +169,10 @@ if [[ -f "$nginx_conf" ]]; then
   fi
   rm -- "$backup"
   rmdir -- "$backup_dir"
+fi
+
+if [[ -f "$rotation_conf" && ! -L "$rotation_conf" && "$(head -n 1 -- "$rotation_conf")" == '# 本文件由 LPanel 管理' ]]; then
+  rm -- "$rotation_conf" || fail "无法移除日志轮换配置：$rotation_conf"
 fi
 
 for unit in "${units[@]}"; do

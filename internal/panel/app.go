@@ -26,6 +26,7 @@ type App struct {
 	projectsMu   sync.Mutex
 	projectLocks map[string]*projectLock
 	programsMu   sync.Mutex
+	alertsMu     sync.Mutex
 	installMu    sync.Mutex
 	configMu     sync.RWMutex
 	firewallMu   sync.Mutex
@@ -56,6 +57,7 @@ type App struct {
 	nodes                   nodeHub
 	programSupervisorConfig string
 	programSupervisorDir    string
+	logrotateFile           string
 }
 
 type APIError struct {
@@ -77,6 +79,16 @@ func ReadJSON(w http.ResponseWriter, r *http.Request, value any) bool {
 		return false
 	}
 	return true
+}
+
+// 表名和列定义由各模块在启动时提供，保留旧版数据库中的设置。
+func (a *App) ensureColumn(table, name, definition string) error {
+	var exists bool
+	if err := a.DB.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name=?)", table, name).Scan(&exists); err != nil || exists {
+		return err
+	}
+	_, err := a.DB.Exec("ALTER TABLE " + table + " ADD COLUMN " + name + " " + definition)
+	return err
 }
 
 func Open(root, version string) (*App, error) {
@@ -103,6 +115,7 @@ func Open(root, version string) (*App, error) {
  CREATE TABLE IF NOT EXISTS administrators (id INTEGER PRIMARY KEY CHECK(id=1),username TEXT NOT NULL UNIQUE,password_hash TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,expires_at INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS login_captcha_required (ip TEXT PRIMARY KEY);
+ CREATE TABLE IF NOT EXISTS preferences (kind TEXT NOT NULL,id TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(kind,id));
  CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY,kind TEXT NOT NULL,status TEXT NOT NULL,log TEXT NOT NULL DEFAULT '',error TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL,updated_at TEXT NOT NULL);`)
 	if err != nil {
 		_ = db.Close()
@@ -140,6 +153,10 @@ func Open(root, version string) (*App, error) {
 		}
 		return out, nil
 	}
+	if err := a.registerSecurity(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	if err := a.RegisterUpgradeRoutes(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -161,6 +178,25 @@ func Open(root, version string) (*App, error) {
 		return nil, err
 	}
 	a.registerSystemTools()
+	a.registerAdministration()
+	a.registerDatabases()
+	a.registerBackups()
+	if err := a.registerFleet(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := a.registerAlerts(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := a.registerTasks(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if err := a.registerStatistics(); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	a.registerServerFiles()
 	a.registerServerFirewall()
 	a.registerServerDisks()
@@ -264,12 +300,24 @@ func (a *App) Serve(ctx context.Context) error {
 	if err := a.runUpgradeActions(ctx); err != nil {
 		return err
 	}
-	if _, err := a.DB.Exec("UPDATE operations SET status='failed',error='服务重启，操作已中断' WHERE status IN ('queued','running') AND kind!='upgrade'"); err != nil {
+	if _, err := a.DB.Exec(`UPDATE operations SET status='failed',error='服务重启，操作已中断' WHERE status IN ('queued','running') AND kind!='upgrade';
+UPDATE fleet_steps SET status='failed',error='主面板重启，操作已中断',updated=unixepoch() WHERE status IN ('queued','running')`); err != nil {
 		return err
+	}
+	if err := a.setupWebLogRotation(ctx); err != nil {
+		log.Printf("设置网站访问日志轮换失败：%v", err)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	var workers sync.WaitGroup
 	workers.Go(func() { a.runMonitorHistory(ctx) })
+	workers.Go(func() { a.runStatistics(ctx) })
+	if _, err := a.DB.Exec("UPDATE task_runs SET status='failed',error='服务重启，任务已中断',finished=unixepoch() WHERE status='running'"); err != nil {
+		cancel()
+		workers.Wait()
+		return err
+	}
+	workers.Go(func() { a.runScheduler(ctx) })
+	workers.Go(func() { a.runAlerts(ctx) })
 	workers.Go(func() { a.runNodeAgent(ctx) })
 	defer func() {
 		cancel()

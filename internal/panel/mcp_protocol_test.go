@@ -164,7 +164,7 @@ func callMCPTestTool(t *testing.T, a *App, name string, arguments map[string]any
 }
 
 func TestMCPFileToolsUsePanelRestrictions(t *testing.T) {
-	a := &App{}
+	a, _ := testApp(t)
 	base := t.TempDir()
 	oldPath := filepath.Join(base, "原文 #1.txt")
 	if err := os.WriteFile(oldPath, []byte("旧内容"), 0600); err != nil {
@@ -193,6 +193,15 @@ func TestMCPFileToolsUsePanelRestrictions(t *testing.T) {
 	callMCPTestTool(t, a, "files_delete", map[string]any{"path": parent}, false)
 	if _, err := os.Stat(parent); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("目录仍然存在：%v", err)
+	}
+	logs, err := a.records(t.Context(), "SELECT action,success FROM audit_log WHERE username='MCP' ORDER BY id DESC")
+	if err != nil || len(logs) < 2 || logs[0]["action"] != "files_delete" || logs[0]["success"] != int64(1) || logs[1]["success"] != int64(0) {
+		t.Fatalf("工具调用未记录结果：%v %v", logs, err)
+	}
+	for _, row := range logs {
+		if action := row["action"].(string); strings.Contains(action, base) || strings.Contains(action, "新内容") {
+			t.Fatal("操作摘要包含文件参数")
+		}
 	}
 }
 

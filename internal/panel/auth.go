@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dchest/captcha"
+	"github.com/pquerna/otp/totp"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -46,9 +47,9 @@ func (a *App) ChangeAdministratorUsername(ctx context.Context, username string) 
 		return errors.New("管理员用户名不能为空")
 	}
 	var id int
-	err := a.DB.QueryRowContext(ctx, "UPDATE administrators SET username=? WHERE id=1 RETURNING id", username).Scan(&id)
+	err := a.DB.QueryRowContext(ctx, "UPDATE administrators SET username=? WHERE id=1 AND NOT EXISTS(SELECT 1 FROM members WHERE username=?) RETURNING id", username, username).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("面板尚未初始化管理员账号")
+		return errors.New("账号名已使用或尚未初始化管理员账号")
 	}
 	if err != nil {
 		return fmt.Errorf("修改管理员用户名失败：%w", err)
@@ -89,11 +90,21 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Captcha  string `json:"captcha"`
+		Code     string `json:"code"`
 	}
 	if !ReadJSON(w, r, &input) {
 		return
 	}
 	ip := loginClientIP(r)
+	loginStatus := "登录失败"
+	defer func() {
+		a.audit(r, input.Username, "login", loginStatus, loginStatus == "登录成功")
+	}()
+	if !a.allowedIP(r) {
+		loginStatus = "来源 IP 未获准访问"
+		WriteError(w, 403, "access_denied", loginStatus)
+		return
+	}
 	a.loginCaptchaMu.Lock()
 	var required bool
 	err := a.DB.QueryRowContext(r.Context(), loginCaptchaRequiredSQL, ip.String()).Scan(&required)
@@ -118,8 +129,8 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var hash string
-	err = a.DB.QueryRowContext(r.Context(), "SELECT password_hash FROM administrators WHERE username=?", input.Username).Scan(&hash)
+	var hash, secret, role string
+	err = a.DB.QueryRowContext(r.Context(), "SELECT password_hash,totp,role FROM panel_accounts WHERE username=?", input.Username).Scan(&hash, &secret, &role)
 	if err == nil {
 		err = bcrypt.CompareHashAndPassword([]byte(hash), []byte(input.Password))
 	}
@@ -135,6 +146,17 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 500, "database_error", "读取账号失败")
 		return
 	}
+	if secret != "" && !totp.Validate(input.Code, secret) {
+		if input.Code == "" {
+			loginStatus = "等待两步验证"
+			WriteError(w, 401, "totp_required", "请输入验证器中的 6 位动态码")
+		} else {
+			loginStatus = "动态码错误"
+			_, _ = a.DB.ExecContext(r.Context(), recordLoginFailureSQL, ip.String())
+			WriteError(w, 401, "invalid_totp", loginStatus)
+		}
+		return
+	}
 	raw := make([]byte, 32)
 	if _, err = rand.Read(raw); err != nil {
 		WriteError(w, 500, "session_error", "创建会话失败")
@@ -142,16 +164,17 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := hex.EncodeToString(raw)
 	expires := time.Now().Add(24 * time.Hour)
-	status, failure := a.saveLoginSession(r.Context(), ip, validCaptcha, input.Username, hash, token, expires)
+	status, failure := a.saveLoginSession(r.Context(), ip, validCaptcha, input.Username, hash, token, expires, secret, r.UserAgent())
 	if status != http.StatusOK {
 		WriteError(w, status, failure.Code, failure.Message)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: "lpanel_session", Value: token, Path: "/", HttpOnly: true, Secure: a.currentConfig().HTTPS, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: 86400})
-	WriteJSON(w, 200, map[string]string{"username": input.Username})
+	loginStatus = "登录成功"
+	WriteJSON(w, 200, map[string]string{"username": input.Username, "role": role})
 }
 
-func (a *App) saveLoginSession(ctx context.Context, ip netip.Addr, validCaptcha bool, username, hash, token string, expires time.Time) (int, APIError) {
+func (a *App) saveLoginSession(ctx context.Context, ip netip.Addr, validCaptcha bool, username, hash, token string, expires time.Time, secret, agent string) (int, APIError) {
 	a.loginCaptchaMu.Lock()
 	defer a.loginCaptchaMu.Unlock()
 
@@ -172,9 +195,9 @@ func (a *App) saveLoginSession(ctx context.Context, ip netip.Addr, validCaptcha 
 		}
 	}
 	// 账号凭据可能在密码校验期间更新，创建会话时确认凭据仍有效。
-	result, err := tx.ExecContext(ctx, `INSERT INTO sessions(token,expires_at)
-		SELECT ?,? WHERE EXISTS (SELECT 1 FROM administrators WHERE username=? AND password_hash=?)`,
-		token, expires.Unix(), username, hash)
+	result, err := tx.ExecContext(ctx, `INSERT INTO sessions(token,expires_at,account_id,session_id,ip,agent,created_at)
+		SELECT ?,?,id,?,?,?,? FROM panel_accounts WHERE username=? AND password_hash=? AND totp=?`,
+		token, expires.Unix(), rand.Text(), ip.String(), agent, time.Now().Unix(), username, hash, secret)
 	if err != nil {
 		return 500, sessionError
 	}
@@ -200,26 +223,51 @@ func (a *App) saveLoginSession(ctx context.Context, ip netip.Addr, validCaptcha 
 }
 func (a *App) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if message := a.sessionError(r); message != "" {
+		user, message := a.sessionUser(r)
+		if message != "" {
 			WriteError(w, 401, "unauthorized", message)
 			return
 		}
-		next.ServeHTTP(w, r)
+		if user.Role == "viewer" && !viewerAccess(r) {
+			WriteError(w, 403, "forbidden", "只读账号无权执行此操作")
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), accountKey{}, user))
+		download := strings.Contains(r.URL.Path, "/server/backups/archive/") || strings.HasSuffix(r.URL.Path, "/export")
+		if r.Method == http.MethodGet && !download || r.Method == http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		result := &auditWriter{ResponseWriter: w, status: 200, fromHub: r.Context().Value(agentRequestKey{}) != nil}
+		next.ServeHTTP(result, r)
+		a.audit(r, user.Username, "operation", a.operationSummary(r, result.title), result.status < 400)
 	})
 }
 func (a *App) sessionError(r *http.Request) string {
+	_, message := a.sessionUser(r)
+	return message
+}
+func (a *App) sessionUser(r *http.Request) (account, string) {
 	if r.Context().Value(agentRequestKey{}) != nil {
-		return ""
+		if r.Header.Get("X-LPanel-Role") == "viewer" {
+			return account{Username: "主面板", Role: "viewer"}, ""
+		}
+		return account{Username: "主面板", Role: "admin"}, ""
 	}
+	var user account
 	cookie, err := r.Cookie("lpanel_session")
 	if err != nil {
-		return "请先登录"
+		return user, "请先登录"
 	}
-	var expires int64
-	if err = a.DB.QueryRowContext(r.Context(), "SELECT expires_at FROM sessions WHERE token=?", cookie.Value).Scan(&expires); err != nil || expires <= time.Now().Unix() {
-		return "登录已过期，请重新登录"
+	if !a.allowedIP(r) {
+		return user, "来源 IP 未获准访问"
 	}
-	return ""
+	err = a.DB.QueryRowContext(r.Context(), `SELECT a.id,a.username,a.role,s.session_id FROM sessions s
+		JOIN panel_accounts a ON a.id=s.account_id WHERE s.token=? AND s.expires_at>?`, cookie.Value, time.Now().Unix()).Scan(&user.ID, &user.Username, &user.Role, &user.Session)
+	if err != nil {
+		return user, "登录已过期，请重新登录"
+	}
+	return user, ""
 }
 func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	cookie, _ := r.Cookie("lpanel_session")
@@ -231,10 +279,5 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 200, map[string]bool{"ok": true})
 }
 func (a *App) me(w http.ResponseWriter, r *http.Request) {
-	var username string
-	if err := a.DB.QueryRowContext(r.Context(), "SELECT username FROM administrators WHERE id=1").Scan(&username); err != nil {
-		WriteError(w, 500, "database_error", "读取账号失败")
-		return
-	}
-	WriteJSON(w, 200, map[string]string{"username": username})
+	WriteJSON(w, 200, currentAccount(r))
 }

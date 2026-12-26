@@ -22,6 +22,7 @@ func runManageCommand(args []string) error {
 
   username <用户名>   修改管理员用户名
   password            重置管理员密码
+  unlock              清除访问 IP 限制和初始管理员的两步验证，注销所有会话
   access              查看或修改面板访问设置
 
 运行 lpanel manage <命令> --help 查看命令参数。
@@ -40,7 +41,7 @@ func runManageCommand(args []string) error {
 	switch command {
 	case "username":
 		usage += " [--root <目录>] <用户名>"
-	case "password":
+	case "password", "unlock":
 		usage += " [--root <目录>]"
 	case "access":
 		usage += " [选项]"
@@ -95,6 +96,11 @@ func runManageCommand(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	switch command {
+	case "unlock":
+		if err := app.UnlockAdministrator(ctx); err != nil {
+			return err
+		}
+		fmt.Println("已清除访问 IP 限制和初始管理员的两步验证，请重新登录")
 	case "username":
 		if err := app.ChangeAdministratorUsername(ctx, flags.Arg(0)); err != nil {
 			return err
