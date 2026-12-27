@@ -1,4 +1,5 @@
-import { request } from './api'
+import { hubRequest, nodeID } from './api'
+import { domains } from './domain-api'
 
 export const dnsProviders = {
   aliyun: { name: '阿里云', key: 'AccessKey ID', secret: 'AccessKey Secret', hint: '需要查询域名、查询解析记录和添加解析记录的权限。' },
@@ -18,10 +19,17 @@ export interface DNSAccount {
 export type DNSAccountInput = Omit<DNSAccount, 'id'> & { key_id?: string; secret?: string }
 
 export const dns = {
-  list: () => request<{ accounts: DNSAccount[]; public_ip: string }>('/dns/accounts'),
-  save: (id: string, data: DNSAccountInput) => request<DNSAccount>(id ? `/dns/accounts/${id}` : '/dns/accounts', {
+  list: () => hubRequest<{ accounts: DNSAccount[]; public_ip: string }>('/dns/accounts'),
+  save: (id: string, data: DNSAccountInput) => hubRequest<DNSAccount>(id ? `/dns/accounts/${id}` : '/dns/accounts', {
     method: id ? 'PUT' : 'POST', body: JSON.stringify(data),
   }),
-  remove: (id: string) => request<{ ok: boolean }>(`/dns/accounts/${id}`, { method: 'DELETE' }),
-  domains: (id: string) => request<string[]>(`/dns/accounts/${id}/domains`),
+  remove: (id: string) => hubRequest<{ ok: boolean }>(`/dns/accounts/${id}`, { method: 'DELETE' }),
+  domains: (id: string) => hubRequest<string[]>(`/dns/accounts/${id}/domains`),
+  async bindingOptions() {
+    const { accounts, public_ip } = await dns.list()
+    if (!accounts.some(account => !account.disabled)) return { enabled: false, address: '' }
+    // 从节点的解析目标取自该节点的访问设置，账户列表里的 IP 属于主面板。
+    const address = nodeID ? (await domains.access()).public_ip : public_ip
+    return { enabled: true, address: address || '' }
+  },
 }

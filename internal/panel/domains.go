@@ -988,7 +988,7 @@ func (a *App) handleRequestCertificate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) writeSavedBinding(w http.ResponseWriter, r *http.Request, status int, saved Binding, accountID string, autoDNS bool) {
-	op, err := a.startBindingOperation(r.Context(), []Binding{saved}, accountID, autoDNS && !isIPBinding(saved))
+	op, err := a.startBindingOperation(w, r, []Binding{saved}, accountID, autoDNS && !isIPBinding(saved))
 	if err != nil {
 		WriteError(w, 500, "operation_error", "域名已绑定，后台任务未启动，请在域名与证书中重试")
 		return

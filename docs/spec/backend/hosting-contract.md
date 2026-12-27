@@ -26,7 +26,7 @@
 - `POST /api/v1/projects/{id}/actions/upgrade-images` 返回 `202` 和 `project_upgrade-images` 后台操作。按当前 Compose 配置的镜像引用与平台向仓库拉取，所有拉取成功后才更新使用旧镜像的运行中服务。已停止或尚未启动的服务只拉取镜像。升级完成时，按运行中服务的实际发布端口校正动态域名上游。若上次重建成功但绑定刷新失败，重试可在保留新容器的情况下恢复转发。
 - `POST /api/v1/projects/{id}/actions/delete` 返回 `202` 和后台操作。带 `?remove_files=true` 时同时清理该项目的目录，省略该参数时只移除目录根部的 `compose.yaml` 和 `.env`。
 - `POST /api/v1/sites` 接收 `hostnames` 字符串数组、`identifier`、`note`、`directory`、`spa` 和可选的 `skip_dns`、`auto_certificate`、`acme_account_id`。成功返回 `201`、顶层网站字段、`bindings` 数组及可选的 `operation` 或 `certificate_error`。`PUT /api/v1/sites/{id}` 保存 `identifier`、`note`、`directory` 和 `spa`。单独绑定域名与手动申请入口继续接受可选 `acme_account_id`。
-- 管理员通过 `GET /api/v1/dns/accounts` 读取本机 `accounts` 和面板统一设置的 `public_ip`，空字符串表示自动获取。同一路径 POST 新增，`/{id}` 支持 PUT 编辑或 DELETE 删除，`/{id}/domains` 支持 GET 查询实时托管域名。使用节点代理时由目标节点保存并调用服务商。
+- 管理员通过 `GET /api/v1/dns/accounts` 读取登录面板的 `accounts` 和面板统一设置的 `public_ip`，空字符串表示自动获取。同一路径 POST 新增，`/{id}` 支持 PUT 编辑或 DELETE 删除，`/{id}/domains` 支持 GET 查询实时托管域名。账户管理接口不经节点代理。
 - 账户字段为 `name`、`provider`、`disabled`，DNSPod 另需 `email`。服务商为 `aliyun`、`tencent`、`dnspod`、`cloudflare`。写入时使用 `key_id` 和 `secret`，Cloudflare 只需 `secret`。两项都留空沿用旧凭据。所有账户响应均省略这两项。启用时查询服务商验证，暂停不依赖外部请求。
 - `POST /api/v1/bindings/{id}/dns` 返回 `202` 和仅处理解析的操作。绑定和建站响应中的 `operation.kind` 可以是 `dns`、`dns_certificate` 或 `certificate`。无后台工作时不创建操作。
 - `GET /api/v1/acme/accounts` 返回 `accounts`、`providers` 和 `default_account_id`。在该路径通过 POST 新增账户，通过 PUT 或 DELETE 操作 `/{id}` 下的账户。输入使用 `name`、`provider`、`email`、`agree_tos` 和可选的 `eab_kid`、`eab_hmac_key`。账户响应包含 `provider_name` 与 `needs_eab`。
@@ -44,9 +44,9 @@
 
 ## 3. 数据与环境契约
 
-DNS 账户使用本机 SQLite 的 `preferences`，类型为 `dns_account`。业务配置恢复保留目标机的 DNS 账户。服务商只接收查询域名、查询记录和新增记录请求。
+DNS 账户使用本机 SQLite 的 `preferences`，类型为 `dns_account`。通过[主面板操作从节点](./nodes.md#域名绑定和解析)时，只有主面板读取账户并调用服务商。直接登录、独立面板和本机 MCP 工具只使用本机账户。当前入口没有启用账户时跳过自动解析。业务配置恢复保留目标机的 DNS 账户。服务商只接收查询域名、查询记录和新增记录请求。
 
-所有账户共用[服务器公网 IP](./runtime-contract.md) 设置。每批绑定匹配到第一个托管域名后读取一次公网 IP，手动配置时无需探测。重试解析重新读取面板设置。自动获取失败时，保留本地绑定并提示手动指定。账户中残留的旧地址不参与解析。更改统一地址不会改写已有记录。
+解析目标取自绑定域名的[服务器公网 IP](./runtime-contract.md) 设置。每批绑定匹配到第一个托管域名后读取一次公网 IP，手动配置时无需探测。重试解析重新读取目标服务器的设置。自动获取失败时，保留本地绑定并提示手动指定。更改统一地址不会改写已有记录。
 
 面板、项目、程序、网站的新增绑定或改名在 Nginx 生效后触发自动解析。未启用账户、设置 `skip_dns`、绑定 IP 或只调整同名绑定时跳过。每批只读一次各账户的托管域名列表，按完整标签选择最长后缀。按目标 IP 添加 A 或 AAAA，使用 AAAA 前先启用对应的 IPv6 监听。绑定的 `dns.status` 取 `created`、`existing`、`unmatched` 或 `failed`，`message` 保存用户可读的结果。
 
@@ -146,7 +146,7 @@ Nginx 文件为配置目录下 lpanel.conf；每次配置的面板精确路径 /
 
 ## 6. 必需测试
 
-`dns_provider_test.go`、`binding_dns_test.go` 和 `public_ip_test.go` 用模拟请求覆盖四家服务商、节点账户隔离、统一公网 IP、域名分页和子域托管、通配符、重复及冲突记录、IPv6 监听、解析与证书顺序、手动重试和本地绑定回滚。
+`dns_provider_test.go`、`binding_dns_test.go`、`node_dns_test.go` 和 `public_ip_test.go` 用模拟请求覆盖四家服务商、主面板代解析、节点独立登录、统一公网 IP、域名分页和子域托管、通配符、重复及冲突记录、IPv6 监听、解析与证书顺序、手动重试和本地绑定回滚。
 
 项目测试覆盖短/长端口、变量、expose、JSONL、实际端口更新和保留卷；LPANEL_DOCKER_INTEGRATION=1 开启真实 Docker 测试。域名测试覆盖配置标识匹配、重载 0 但配置未生效、探针超时、原 HTTP/HTTPS 保留、Host/SNI 和 CLI Open 不打断服务任务；网站测试覆盖目录/绑定同步、失败恢复和内容保留。升级测试覆盖语义版本、附件、校验下载、成功/失败回退及鉴权。tests/install-smoke.sh 在一次性 Debian 容器中验证安装分支，系统服务和包管理使用替身，不能等同真实服务器验收。
 项目测试验证新建和更新均返回可查询的部署操作，部署使用刚保存的配置，校验失败不启动部署。

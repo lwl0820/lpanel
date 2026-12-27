@@ -145,7 +145,7 @@ func (a *App) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "site_error", err.Error())
 		return
 	}
-	saved.Operation, err = a.startBindingOperation(r.Context(), saved.Bindings, input.ACMEAccountID, !input.SkipDNS)
+	saved.Operation, err = a.startBindingOperation(w, r, saved.Bindings, input.ACMEAccountID, !input.SkipDNS)
 	if err != nil {
 		saved.CertificateError = "后台任务未启动，可在域名与证书中重试解析或重新申请证书"
 	}

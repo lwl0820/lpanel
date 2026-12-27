@@ -38,7 +38,13 @@ func matchDNSZone(domain string, zones []dnsZone) (dnsZone, error) {
 	return best, nil
 }
 
-func (a *App) ensureDNSRecord(ctx context.Context, b Binding, zone dnsZone, address netip.Addr) (bindingDNS, error) {
+// 调用服务商的一侧负责选择记录，提供网站服务的一侧负责 IP 和 Nginx。
+type dnsTarget struct {
+	publicIP   func(context.Context) (netip.Addr, error)
+	enableIPv6 func(context.Context, Binding) error
+}
+
+func (a *App) ensureDNSRecord(ctx context.Context, b Binding, zone dnsZone, address netip.Addr, enableIPv6 func(context.Context, Binding) error) (bindingDNS, error) {
 	kind := "A"
 	if address.Is6() {
 		kind = "AAAA"
@@ -68,7 +74,7 @@ func (a *App) ensureDNSRecord(ctx context.Context, b Binding, zone dnsZone, addr
 		return bindingDNS{}, conflict
 	}
 	if address.Is6() && !b.ListenIPv6 {
-		if err := a.enableBindingIPv6(ctx, b); err != nil {
+		if err := enableIPv6(ctx, b); err != nil {
 			return bindingDNS{}, fmt.Errorf("启用 IPv6 访问失败：%w", err)
 		}
 	}
@@ -106,25 +112,45 @@ func (a *App) enableBindingIPv6(ctx context.Context, b Binding) error {
 	return nil
 }
 
-func (a *App) resolveBinding(ctx context.Context, b Binding, zones []dnsZone, lookupErr error, publicIP func() (netip.Addr, error)) bindingDNS {
-	zone, err := matchDNSZone(b.Domain, zones)
-	result := bindingDNS{Status: "unmatched", Message: "未匹配到 DNS 账户，请自行确认解析"}
-	if zone.account != nil {
-		var address netip.Addr
-		address, err = publicIP()
-		if err == nil {
-			result, err = a.ensureDNSRecord(ctx, b, zone, address)
+func (a *App) resolveDNSBatch(ctx context.Context, accounts []dnsAccount, bindings []Binding, target dnsTarget) []bindingDNS {
+	var zones []dnsZone
+	var lookupErrors []error
+	for _, account := range accounts {
+		list, err := a.dnsZones(ctx, account)
+		if err != nil {
+			lookupErrors = append(lookupErrors, fmt.Errorf("%s 读取托管域名失败：%w", account.Name, err))
+			continue
 		}
-	} else if err == nil {
-		err = lookupErr
+		zones = append(zones, list...)
 	}
-	if err != nil {
-		result = bindingDNS{Status: "failed", Message: err.Error()}
+	lookupErr := errors.Join(lookupErrors...)
+	// 匹配到首个托管域名时才读取公网 IP，同一批域名共享结果。
+	publicIP := sync.OnceValues(func() (netip.Addr, error) { return target.publicIP(ctx) })
+	results := make([]bindingDNS, len(bindings))
+	for i, b := range bindings {
+		zone, err := matchDNSZone(b.Domain, zones)
+		result := bindingDNS{Status: "unmatched", Message: "未匹配到 DNS 账户，请自行确认解析"}
+		if zone.account != nil {
+			var address netip.Addr
+			address, err = publicIP()
+			if err == nil {
+				result, err = a.ensureDNSRecord(ctx, b, zone, address, target.enableIPv6)
+			}
+		} else if err == nil {
+			err = lookupErr
+		}
+		if err != nil {
+			result = bindingDNS{Status: "failed", Message: err.Error()}
+		}
+		if zone.account != nil {
+			result.Message = zone.account.Name + " · " + result.Message
+		}
+		results[i] = result
 	}
-	if zone.account != nil {
-		result.Message = zone.account.Name + " · " + result.Message
-	}
+	return results
+}
 
+func (a *App) saveBindingDNS(ctx context.Context, b Binding, result bindingDNS) bindingDNS {
 	a.domainsMu.Lock()
 	defer a.domainsMu.Unlock()
 	current, err := a.binding(ctx, b.ID)
@@ -156,11 +182,17 @@ func (a *App) waitBindingDNS(ctx context.Context, domain, address string) error 
 	}
 }
 
-func (a *App) startBindingOperation(ctx context.Context, bindings []Binding, accountID string, autoDNS bool) (*Operation, error) {
+func (a *App) startBindingOperation(w http.ResponseWriter, r *http.Request, bindings []Binding, accountID string, autoDNS bool) (*Operation, error) {
+	session, _ := r.Context().Value(agentRequestKey{}).(*agentSession)
+	var job *nodeDNSJob
 	var accounts []dnsAccount
-	if autoDNS {
+	if autoDNS && session != nil {
+		if id := r.Header.Get(hubDNSHeader); id != "" {
+			job = session.newDNSJob(id, bindings)
+		}
+	} else if autoDNS {
 		var err error
-		accounts, err = a.enabledDNSAccounts(ctx)
+		accounts, err = a.enabledDNSAccounts(r.Context())
 		if err != nil {
 			return nil, err
 		}
@@ -168,7 +200,7 @@ func (a *App) startBindingOperation(ctx context.Context, bindings []Binding, acc
 	requestsCertificate := func(b Binding) bool { return b.AutoCertificate && b.CertificateStatus != "enabled" }
 	cert := slices.ContainsFunc(bindings, requestsCertificate)
 	kind := "certificate"
-	if len(accounts) > 0 {
+	if job != nil || len(accounts) > 0 {
 		kind = "dns"
 		if cert {
 			kind = "dns_certificate"
@@ -179,24 +211,18 @@ func (a *App) startBindingOperation(ctx context.Context, bindings []Binding, acc
 	op, err := a.StartOperation(kind, func(ctx context.Context) (string, error) {
 		var logs []string
 		var failures []error
-		var zones []dnsZone
-		var lookupErrors []error
-		for _, account := range accounts {
-			list, err := a.dnsZones(ctx, account)
-			if err != nil {
-				lookupErrors = append(lookupErrors, fmt.Errorf("%s 读取托管域名失败：%w", account.Name, err))
-				continue
-			}
-			zones = append(zones, list...)
+		// 绑定结果和证书始终保存在提供服务的机器上。
+		var results []bindingDNS
+		if job != nil {
+			results = session.waitDNS(ctx, job)
+		} else if len(accounts) > 0 {
+			results = a.resolveDNSBatch(ctx, accounts, bindings, dnsTarget{a.serverPublicIP, a.enableBindingIPv6})
 		}
-		// 同一批网站只查一次账户列表，先添加所有解析，再逐个申请证书。
-		results := make([]bindingDNS, len(bindings))
-		if len(accounts) > 0 {
-			lookupErr := errors.Join(lookupErrors...)
-			// 匹配到首个托管域名时才读取公网 IP，同一批域名共享结果。
-			publicIP := sync.OnceValues(func() (netip.Addr, error) { return a.serverPublicIP(ctx) })
+		if results == nil {
+			results = make([]bindingDNS, len(bindings))
+		} else {
 			for i, b := range bindings {
-				result := a.resolveBinding(ctx, b, zones, lookupErr, publicIP)
+				result := a.saveBindingDNS(ctx, b, results[i])
 				results[i] = result
 				logs = append(logs, b.Domain+"："+result.Message)
 				if result.Status == "failed" {
@@ -223,7 +249,13 @@ func (a *App) startBindingOperation(ctx context.Context, bindings []Binding, acc
 		return strings.Join(logs, "\n"), errors.Join(failures...)
 	})
 	if err != nil {
+		if job != nil {
+			session.removeDNSJob(job.id)
+		}
 		return nil, err
+	}
+	if job != nil {
+		w.Header().Set(hubDNSHeader, job.id)
 	}
 	return &op, nil
 }
@@ -244,13 +276,17 @@ func (a *App) handleBindingDNS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b.AutoCertificate = false
-	op, err := a.startBindingOperation(r.Context(), []Binding{b}, "", true)
+	op, err := a.startBindingOperation(w, r, []Binding{b}, "", true)
 	if err != nil {
 		WriteError(w, 500, "operation_error", "启动 DNS 解析失败")
 		return
 	}
 	if op == nil {
-		WriteError(w, 400, "dns_disabled", "请先添加并启用 DNS 账户")
+		message := "请先添加并启用 DNS 账户"
+		if r.Context().Value(agentRequestKey{}) != nil {
+			message = "请先在主面板添加并启用 DNS 账户"
+		}
+		WriteError(w, 400, "dns_disabled", message)
 		return
 	}
 	WriteJSON(w, 202, op)

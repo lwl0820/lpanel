@@ -5,6 +5,7 @@ import {
   ElMessageBox, ElOption, ElSelect, type FormInstance, type FormRules,
 } from 'element-plus'
 import { dns, dnsProviders, type DNSAccount } from '../dns-api'
+import { nodeID } from '../api'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
@@ -92,7 +93,7 @@ async function toggle(account: DNSAccount) {
 
 async function remove(account: DNSAccount) {
   try {
-    await ElMessageBox.confirm(`删除 DNS 账户「${account.name}」？已添加的解析记录会保留。`, '删除账户', {
+    await ElMessageBox.confirm(`删除 DNS 账户「${account.name}」？所有使用此账户的服务器将停止通过它添加解析，已有记录会保留。`, '删除账户', {
       type: 'warning', confirmButtonText: '删除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger',
     })
   } catch { return }
@@ -130,17 +131,18 @@ async function viewDomains(account: DNSAccount) {
 
 <template>
   <div class="page">
-    <PageHeader title="DNS 账户管理" description="绑定域名时，面板会在已启用的账户中查找域名并添加解析。已有记录会保留。">
+    <PageHeader :title="nodeID ? '主面板 DNS 账户' : 'DNS 账户管理'"
+      description="通过此面板为任一服务器绑定域名时，都会使用这里已启用的账户。解析指向所选服务器的公网 IP。">
       <router-link to="/domains" class="link">域名与证书<AppIcon name="chevron"/></router-link>
       <el-button type="primary" :disabled="loading || !!loadError || busy" @click="edit()"><AppIcon name="plus"/>添加账户</el-button>
     </PageHeader>
     <div v-if="!loading && !loadError" class="inline">
-      <span>服务器公网 IP</span><span class="mono">{{ publicIP || '自动获取' }}</span>
-      <router-link to="/settings" class="link">面板设置<AppIcon name="chevron"/></router-link>
+      <template v-if="!nodeID"><span>本机公网 IP</span><span class="mono">{{ publicIP || '自动获取' }}</span></template>
+      <router-link to="/settings" class="link">{{ nodeID ? '查看当前节点的公网 IP' : '面板设置' }}<AppIcon name="chevron"/></router-link>
     </div>
     <div class="scroll-region" :class="{ panel: !accounts.length || loading || loadError }">
       <ListState :loading="loading" :error="loadError" :empty="!accounts.length" icon="network" title="还没有 DNS 账户"
-        description="可接入阿里云、腾讯云、DNSPod 或 Cloudflare，自动将域名指向这台服务器。" @retry="load">
+        description="接入阿里云、腾讯云、DNSPod 或 Cloudflare，绑定域名时自动添加解析。" @retry="load">
         <template #empty-action><el-button type="primary" @click="edit()"><AppIcon name="plus"/>添加账户</el-button></template>
         <div class="collection">
           <article v-for="account in accounts" :key="account.id" class="panel">

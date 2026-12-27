@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useId, useTemplateRef } from 'vue'
 import { ElAlert, ElButton, ElForm, ElFormItem, ElInput, ElMessage, ElRadioButton, ElRadioGroup } from 'element-plus'
-import { APIError } from '../api'
+import { APIError, nodeID } from '../api'
 import { domains, panelLoginURL, type Access } from '../domain-api'
 import { errorText } from '../format'
 import ListState from './ListState.vue'
@@ -130,7 +130,7 @@ async function copyAddress() {
               <el-input v-model.trim="publicIP" name="public_ip" class="mono-input" placeholder="填写服务器的公网 IP"
                 autocomplete="off" autocapitalize="none" :spellcheck="false" :aria-describedby="ipHintId" @update:model-value="ipError = ''"/>
             </el-form-item>
-            <p :id="ipHintId" class="hint ip-hint">所有 DNS 账户添加解析时共用此地址。修改后，已有记录会保留。</p>
+            <p :id="ipHintId" class="hint ip-hint">为这台服务器绑定域名时，解析将指向此地址。修改后，已有记录会保留。</p>
             <el-form-item v-if="ipError"><el-alert :title="ipError" type="error" :closable="false" show-icon/></el-form-item>
             <el-button native-type="submit" type="primary" :loading="savingIP" :disabled="ipMode === 'auto' && (detecting || !!detectError)">保存公网 IP</el-button>
           </el-form>
@@ -157,7 +157,7 @@ async function copyAddress() {
             <router-link to="/domains" class="link">{{ access.panel_domain ? '域名与证书' : '去绑定面板域名' }}<AppIcon name="chevron"/></router-link>
           </div>
           <div class="setting-line">
-            <div><b>DNS 账户</b><p class="sub">绑定域名时自动添加解析。</p></div>
+            <div><b>DNS 账户</b><p class="sub">{{ nodeID ? '使用主面板的账户为当前节点添加解析。' : '绑定域名时自动添加解析。' }}</p></div>
             <router-link to="/domains/dns-accounts" class="link">DNS 账户管理<AppIcon name="chevron"/></router-link>
           </div>
           <div class="setting-line">

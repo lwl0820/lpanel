@@ -2,11 +2,13 @@ package panel
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -126,7 +128,11 @@ WHERE id=? RETURNING id`, address, status.Hostname, status.Version, status.Arch,
 }
 
 func nodeRequest(ctx context.Context, conn *http.ClientConn, method, path string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, method, "http://agent"+path, nil)
+	return nodeRequestBody(ctx, conn, method, path, nil, dst)
+}
+
+func nodeRequestBody(ctx context.Context, conn *http.ClientConn, method, path string, body io.Reader, dst any) error {
+	req, err := http.NewRequestWithContext(ctx, method, "http://agent"+path, body)
 	if err != nil {
 		return err
 	}
@@ -144,6 +150,9 @@ func nodeRequest(ctx context.Context, conn *http.ClientConn, method, path string
 		}
 		return fmt.Errorf("节点请求失败（HTTP %d）", resp.StatusCode)
 	}
+	if dst == nil {
+		return nil
+	}
 	if err := json.UnmarshalRead(resp.Body, dst); err != nil {
 		return errors.New("节点返回的数据格式错误")
 	}
@@ -157,7 +166,7 @@ func nodeManagementPath(path string) bool {
 	}
 	module, _, _ := strings.Cut(rest, "/")
 	switch module {
-	case "server", "system", "projects", "images", "programs", "sites", "bindings", "acme", "dns", "operations", "mcp":
+	case "server", "system", "projects", "images", "programs", "sites", "bindings", "acme", "operations", "mcp":
 		return true
 	}
 	return false
@@ -173,6 +182,19 @@ func (a *App) proxyNode(w http.ResponseWriter, r *http.Request) {
 	if conn == nil {
 		WriteError(w, 503, "node_offline", "节点未连接，请返回节点管理查看状态")
 		return
+	}
+	var dnsID string
+	var accounts []dnsAccount
+	if nodeBindingRequest(r.Method, r.PathValue("path")) {
+		var err error
+		accounts, err = a.enabledDNSAccounts(r.Context())
+		if err != nil {
+			WriteError(w, 500, "dns_error", "读取主面板 DNS 账户失败")
+			return
+		}
+		if len(accounts) > 0 {
+			dnsID = rand.Text()
+		}
 	}
 	// 实时日志在主面板续查登录状态，从节点没有浏览器会话。
 	if strings.HasSuffix(path, "/logs/stream") {
@@ -202,6 +224,9 @@ func (a *App) proxyNode(w http.ResponseWriter, r *http.Request) {
 			// 主面板的登录 Cookie 和代理入口信息仅在本机使用。
 			p.Out.Header = make(http.Header)
 			p.Out.Header.Set("X-LPanel-Role", currentAccount(p.In).Role)
+			if dnsID != "" {
+				p.Out.Header.Set(hubDNSHeader, dnsID)
+			}
 			if contentType := p.In.Header.Get("Content-Type"); contentType != "" {
 				p.Out.Header.Set("Content-Type", contentType)
 			}
@@ -212,6 +237,9 @@ func (a *App) proxyNode(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
+			if dnsID != "" && resp.StatusCode/100 == 2 && resp.Header.Get(hubDNSHeader) == dnsID {
+				go a.resolveNodeDNS(conn, dnsID, accounts)
+			}
 			if label := resp.Header.Get("X-LPanel-Operation"); label != "" {
 				if title, err := base64.RawURLEncoding.DecodeString(label); err == nil {
 					operationTitle(w, string(title))

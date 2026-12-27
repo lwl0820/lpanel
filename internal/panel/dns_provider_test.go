@@ -39,7 +39,7 @@ func TestDNSDuplicateZonesAndDisabledRecord(t *testing.T) {
 		return `{"status":{"code":"1"},"info":{"record_total":"2"},"records":[{"name":"www","type":"A","value":"192.0.2.7","enabled":"0"}]}`
 	})
 	a := &App{dnsClient: &http.Client{Transport: transport}}
-	if _, err := a.ensureDNSRecord(t.Context(), b, zone, netip.MustParseAddr("192.0.2.7")); err == nil || !strings.Contains(err.Error(), "停用") {
+	if _, err := a.ensureDNSRecord(t.Context(), b, zone, netip.MustParseAddr("192.0.2.7"), a.enableBindingIPv6); err == nil || !strings.Contains(err.Error(), "停用") {
 		t.Fatalf("没有识别下一页的停用记录：%v", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestDNSProviderRequests(t *testing.T) {
 			if err != nil || zone.name != "example.com" {
 				t.Fatalf("未匹配到托管域名：%v，%v", zones, err)
 			}
-			result, err := a.ensureDNSRecord(t.Context(), b, zone, netip.MustParseAddr(ip))
+			result, err := a.ensureDNSRecord(t.Context(), b, zone, netip.MustParseAddr(ip), a.enableBindingIPv6)
 			if err != nil || added != 1 || result.Status != "created" {
 				t.Fatalf("应只添加一条解析：%+v，%v", result, err)
 			}

@@ -31,7 +31,7 @@ func TestDNSBindingAddresses(t *testing.T) {
 func TestDNSAccountCredentialsAndNodeScope(t *testing.T) {
 	hub, node, cookie, _, id := linkedPanels(t)
 	base := "/api/v1/nodes/" + id + "/proxy"
-	path := base + "/dns/accounts"
+	path := "/api/v1/dns/accounts"
 	settings := base + "/system/access/public-ip"
 	node.detectPublicIP = func(context.Context) (netip.Addr, error) {
 		return netip.MustParseAddr("8.8.8.8"), nil
@@ -53,7 +53,10 @@ func TestDNSAccountCredentialsAndNodeScope(t *testing.T) {
 	if call(hub, "POST", path, input, nil).Code != 401 {
 		t.Fatal("匿名请求可以管理 DNS 账户")
 	}
-	node.dnsClient.Transport = dnsTestTransport(func(r *http.Request) string {
+	if w := call(hub, "POST", base+"/dns/accounts", input, cookie); w.Code != 404 {
+		t.Fatal("主面板不应把 DNS 账户凭据转发到节点")
+	}
+	hub.dnsClient.Transport = dnsTestTransport(func(r *http.Request) string {
 		if r.FormValue("login_token") != "12345678,secret-token" {
 			return `{"status":{"code":"-1","message":"secret-token"}}`
 		}
@@ -65,12 +68,12 @@ func TestDNSAccountCredentialsAndNodeScope(t *testing.T) {
 		strings.Contains(w.Body.String(), "12345678") || strings.Contains(w.Body.String(), "secret-token") {
 		t.Fatalf("保存 DNS 账户失败或回显了凭据：%d %s", w.Code, w.Body)
 	}
-	if list := call(hub, "GET", "/api/v1/dns/accounts", "", cookie); list.Code != 200 || !strings.Contains(list.Body.String(), `"accounts":[]`) {
-		t.Fatalf("从节点账户不应进入主面板：%s", list.Body)
+	if accounts, err := node.enabledDNSAccounts(t.Context()); err != nil || len(accounts) != 0 {
+		t.Fatal("主面板账户不应保存到从节点")
 	}
 	if list := call(hub, "GET", path, "", cookie); list.Code != 200 || strings.Contains(list.Body.String(), "secret") ||
 		strings.Contains(list.Body.String(), "key_id") || !strings.Contains(list.Body.String(), info.ID) ||
-		strings.Contains(list.Body.String(), `"address"`) || !strings.Contains(list.Body.String(), `"public_ip":"1.1.1.1"`) {
+		strings.Contains(list.Body.String(), `"address"`) || !strings.Contains(list.Body.String(), `"public_ip":""`) {
 		t.Fatalf("账户列表错误或泄露了凭据：%s", list.Body)
 	}
 	path += "/" + info.ID
@@ -85,7 +88,7 @@ func TestDNSAccountCredentialsAndNodeScope(t *testing.T) {
 	if w := call(hub, "GET", path+"/domains", "", cookie); w.Code != 200 || !strings.Contains(w.Body.String(), "example.com") {
 		t.Fatalf("读取托管域名失败：%d %s", w.Code, w.Body)
 	}
-	node.dnsClient.Transport = dnsTestTransport(func(*http.Request) string {
+	hub.dnsClient.Transport = dnsTestTransport(func(*http.Request) string {
 		t.Error("暂停账户不应访问服务商")
 		return "{}"
 	})
@@ -94,14 +97,14 @@ func TestDNSAccountCredentialsAndNodeScope(t *testing.T) {
 	if w := call(hub, "PUT", path, string(edited), cookie); w.Code != 200 {
 		t.Fatalf("暂停账户失败：%s", w.Body)
 	}
-	if accounts, err := node.enabledDNSAccounts(t.Context()); err != nil || len(accounts) != 0 {
+	if accounts, err := hub.enabledDNSAccounts(t.Context()); err != nil || len(accounts) != 0 {
 		t.Fatal("已暂停账户仍参与自动解析")
 	}
 	if w := call(hub, "DELETE", path, "", cookie); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	if accounts, err := preferences[dnsAccountInfo](node, t.Context(), dnsPreference); err != nil || len(accounts) != 0 {
-		t.Fatal("从节点账户未移除")
+	if accounts, err := preferences[dnsAccountInfo](hub, t.Context(), dnsPreference); err != nil || len(accounts) != 0 {
+		t.Fatal("主面板账户未移除")
 	}
 }
 

@@ -21,7 +21,9 @@
 
 「面板设置 → 访问设置」统一维护服务器公网 IP。自动模式通过 `/system/access/public-ip/detect` 获取当前地址，手动模式可直接编辑。向 `/system/access/public-ip` 提交 `public_ip`，空字符串表示自动获取。切换模式或重新检测后点击保存才改变配置。
 
-「域名与证书 → DNS 账户」位于 `/domains/dns-accounts`。通过当前服务器的 `/dns/accounts` 读取账户、验证保存、暂停、启用及删除，通过 `/{id}/domains` 查看托管域名。列表和绑定弹窗引用面板统一设置的 `public_ip`，账户表单只维护账户信息与凭据。服务商切换时清空凭据，编辑时无需回填已有密钥。
+「域名与证书 → DNS 账户」位于 `/domains/dns-accounts`。切换节点后保留当前节点和返回路径，账户页显示「主面板 DNS 账户」。统一通过 `hubRequest` 访问登录面板的 `/dns/accounts`，读取账户、验证保存、暂停、启用及删除，通过 `/{id}/domains` 查看托管域名。服务商切换时清空凭据，编辑时无需回填已有密钥。
+
+本机绑定直接使用账户列表中的 `public_ip`。切换到从节点后，绑定弹窗通过节点的 `/system/access` 读取解析目标，空值显示「自动获取」。保存绑定、重试解析、申请证书和查询操作结果继续使用当前节点的接口。
 
 绑定新域名或改名时可取消「自动添加 DNS 解析」并提交 `skip_dns: true`。IP 地址及同名编辑不显示这个选项。根据 `operation.kind` 分别跟踪 `dns`、`certificate`、`dns_certificate`，仅申请过证书的面板操作才提示新的 HTTPS 入口。按 `binding.dns` 展示每个域名上一次处理结果，解析失败可从「待处理」进入更多操作重试。
 

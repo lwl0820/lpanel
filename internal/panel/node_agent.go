@@ -142,6 +142,7 @@ type agentRequestKey struct{}
 func (a *App) serveHubConnection(ctx context.Context, ws *websocket.Conn) {
 	defer ws.CloseNow()
 	listener := &agentListener{Conn: websocket.NetConn(ctx, ws, websocket.MessageBinary), closed: make(chan struct{})}
+	session := &agentSession{closed: listener.closed, dnsJobs: make(map[string]*nodeDNSJob)}
 	server := http.Server{
 		Protocols:   new(http.Protocols),
 		HTTP2:       &http.HTTP2Config{SendPingTimeout: 30 * time.Second, PingTimeout: 10 * time.Second},
@@ -156,15 +157,20 @@ func (a *App) serveHubConnection(ctx context.Context, ws *websocket.Conn) {
 				WriteJSON(w, 200, a.nodeStatus(r.Context()))
 				return
 			}
+			if strings.HasPrefix(r.URL.Path, "/dns/") {
+				a.serveNodeDNS(w, r, session)
+				return
+			}
+			r = r.WithContext(context.WithValue(r.Context(), agentRequestKey{}, session))
 			if r.Method == http.MethodPost && r.URL.Path == "/terminal" {
-				a.agentTerminal(w, r.WithContext(context.WithValue(r.Context(), agentRequestKey{}, true)))
+				a.agentTerminal(w, r)
 				return
 			}
 			if !nodeManagementPath(r.URL.Path) {
 				WriteError(w, 404, "not_found", "节点不支持该接口")
 				return
 			}
-			a.Mux.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), agentRequestKey{}, true)))
+			a.Mux.ServeHTTP(w, r)
 		}),
 	}
 	server.Protocols.SetUnencryptedHTTP2(true)
