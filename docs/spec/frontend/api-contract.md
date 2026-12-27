@@ -17,7 +17,13 @@
 
 访问设置返回 `login_path`。`PUT /api/v1/system/access/login-path` 提交 `{"login_path":"/abcdef"}`，并用返回的配置刷新完整登录地址。空值表示根地址。
 
-`sites.create` 提交网站字段、`hostnames` 数组和可选的证书选项，返回网站、`bindings` 数组与可选的证书操作。`sites.update` 提交 `identifier`、`note`、`directory` 和 `spa`。
+`sites.create` 提交网站字段、`hostnames` 数组和可选的解析与证书选项，返回网站、`bindings` 数组与可选的后台操作。`sites.update` 提交 `identifier`、`note`、`directory` 和 `spa`。
+
+「面板设置 → 访问设置」统一维护服务器公网 IP。自动模式通过 `/system/access/public-ip/detect` 获取当前地址，手动模式可直接编辑。向 `/system/access/public-ip` 提交 `public_ip`，空字符串表示自动获取。切换模式或重新检测后点击保存才改变配置。
+
+「域名与证书 → DNS 账户」位于 `/domains/dns-accounts`。通过当前服务器的 `/dns/accounts` 读取账户、验证保存、暂停、启用及删除，通过 `/{id}/domains` 查看托管域名。列表和绑定弹窗引用面板统一设置的 `public_ip`，账户表单只维护账户信息与凭据。服务商切换时清空凭据，编辑时无需回填已有密钥。
+
+绑定新域名或改名时可取消「自动添加 DNS 解析」并提交 `skip_dns: true`。IP 地址及同名编辑不显示这个选项。根据 `operation.kind` 分别跟踪 `dns`、`certificate`、`dns_certificate`，仅申请过证书的面板操作才提示新的 HTTPS 入口。按 `binding.dns` 展示每个域名上一次处理结果，解析失败可从「待处理」进入更多操作重试。
 
 `projects.create` 和 `projects.update` 都返回顶层项目字段及部署的 `operation`。项目保存成功但未能启动部署时返回 `deployment_error`。
 

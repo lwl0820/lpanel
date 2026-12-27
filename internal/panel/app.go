@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log"
 	_ "modernc.org/sqlite"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -45,6 +46,9 @@ type App struct {
 	loginChallenges map[netip.Addr]string
 
 	zeroSSLClient           *http.Client
+	dnsClient               *http.Client
+	dnsLookup               func(context.Context, string, string) ([]netip.Addr, error)
+	detectPublicIP          func(context.Context) (netip.Addr, error)
 	panelIPACMEHTTPClient   *http.Client
 	panelIPCertificateProbe func(context.Context, string, [sha256.Size]byte) error
 	firewallFS              fs.FS
@@ -124,6 +128,11 @@ func Open(root, version string) (*App, error) {
 	a := &App{Root: root, Config: config, Version: version, DB: db, Mux: http.NewServeMux()}
 	a.loginChallenges = make(map[netip.Addr]string)
 	a.zeroSSLClient = &http.Client{Timeout: 8 * time.Second}
+	a.dnsClient = &http.Client{Timeout: 10 * time.Second}
+	a.dnsLookup = net.DefaultResolver.LookupNetIP
+	a.detectPublicIP = func(ctx context.Context) (netip.Addr, error) {
+		return detectPublicIP(ctx, serverIPs(), http.DefaultClient)
+	}
 	a.NginxProbe = probeNginx
 	a.panelIPCertificateProbe = probePanelIPCertificate
 	a.firewallFS = os.DirFS("/")

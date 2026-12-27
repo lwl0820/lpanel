@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -32,6 +31,7 @@ var errSiteIdentifierInUse = errors.New("该网站标识已被使用，请更换
 
 type siteBindingInput struct {
 	Domain          string `json:"domain"`
+	SkipDNS         bool   `json:"skip_dns"`
 	AutoCertificate bool   `json:"auto_certificate"`
 	ACMEAccountID   string `json:"acme_account_id"`
 }
@@ -43,6 +43,7 @@ func (s Site) domainBinding(input siteBindingInput) Binding {
 type siteCreateInput struct {
 	Site
 	Hostnames       []string `json:"hostnames"`
+	SkipDNS         bool     `json:"skip_dns"`
 	AutoCertificate bool     `json:"auto_certificate"`
 	ACMEAccountID   string   `json:"acme_account_id"`
 }
@@ -128,27 +129,6 @@ func (a *App) RegisterSiteRoutes() error {
 	return nil
 }
 
-func (a *App) startSiteCertificate(bindings []Binding, accountID string) (*Operation, error) {
-	if !slices.ContainsFunc(bindings, func(b Binding) bool { return b.AutoCertificate }) {
-		return nil, nil
-	}
-	op, err := a.StartOperation("certificate", func(ctx context.Context) (string, error) {
-		var failures []error
-		for _, b := range bindings {
-			if b.AutoCertificate {
-				if err := a.RequestCertificateWithAccount(ctx, b.ID, accountID); err != nil {
-					failures = append(failures, fmt.Errorf("%s：%w", b.Domain, err))
-				}
-			}
-		}
-		return "", errors.Join(failures...)
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &op, nil
-}
-
 func (a *App) site(ctx context.Context, id string) (Site, error) {
 	var s Site
 	err := a.DB.QueryRowContext(ctx, "SELECT "+siteColumns+" FROM sites WHERE id=?", id).Scan(&s.ID, &s.Identifier, &s.Directory, &s.SPA, &s.Note, &s.UpdatedAt)
@@ -165,9 +145,9 @@ func (a *App) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "site_error", err.Error())
 		return
 	}
-	saved.Operation, err = a.startSiteCertificate(saved.Bindings, input.ACMEAccountID)
+	saved.Operation, err = a.startBindingOperation(r.Context(), saved.Bindings, input.ACMEAccountID, !input.SkipDNS)
 	if err != nil {
-		saved.CertificateError = "无法启动证书申请，可在域名与证书中重新申请"
+		saved.CertificateError = "后台任务未启动，可在域名与证书中重试解析或重新申请证书"
 	}
 	WriteJSON(w, 201, saved)
 }
@@ -510,10 +490,5 @@ func (a *App) handleCreateSiteBinding(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, 400, "binding_error", err.Error())
 		return
 	}
-	operation, err := a.startSiteCertificate([]Binding{b}, input.ACMEAccountID)
-	if err != nil {
-		WriteError(w, 500, "operation_error", err.Error())
-		return
-	}
-	WriteJSON(w, 201, map[string]any{"binding": b, "operation": operation, "access_url": a.BindingURL(b)})
+	a.writeSavedBinding(w, r, 201, b, input.ACMEAccountID, !input.SkipDNS)
 }

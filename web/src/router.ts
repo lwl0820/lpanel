@@ -28,6 +28,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/programs', component: () => import('./views/ProgramsView.vue'), meta: { title: '程序管理' } },
   { path: '/sites', component: () => import('./views/SitesView.vue'), meta: { title: '静态网站' } },
   { path: '/domains', component: () => import('./views/DomainsView.vue'), meta: { title: '域名与证书' } },
+  { path: '/domains/dns-accounts', component: () => import('./views/DNSAccountsView.vue'), meta: { title: 'DNS 账户管理' } },
   { path: '/domains/acme-accounts', component: () => import('./views/AcmeAccountsView.vue'), meta: { title: 'ACME 账户管理' } },
   { path: '/server', redirect: '/server/files' },
   { path: '/server/monitor', redirect: '/' },

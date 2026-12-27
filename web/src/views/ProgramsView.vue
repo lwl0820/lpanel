@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElSwitch } from 'element-plus'
-import { domains } from '../domain-api'
+import { bindingMessages, domains } from '../domain-api'
 import { errorText, formatBytes } from '../format'
 import { programs, type Program, type ProgramAction, type ProgramPort, type ProgramRuntime, type ProgramSettings } from '../programs-api'
 import { useOperation } from '../useOperation'
@@ -290,7 +290,7 @@ function bindPort(item: Program, port: ProgramPort) {
 }
 
 async function bindingDone(result: BindResult) {
-  if (result.operation) await track(result.operation, `为 ${result.domain} 申请证书`, '证书已启用')
+  if (result.operation) await track(result.operation, ...bindingMessages(result.operation, result.domain))
   else ElMessage.success('域名已绑定')
 }
 </script>

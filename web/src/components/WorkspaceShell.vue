@@ -51,6 +51,7 @@ const groups: { name: string; links: { to: string; label: string; icon: IconName
 const visibleGroups = computed(() => groups.map(g => ({ ...g, links: g.links.filter(l => canVisit(l.to)) })).filter(g => g.links.length))
 const pages = [
   ...groups.flatMap(group => group.links),
+  { to: '/domains/dns-accounts', label: 'DNS 账户管理', icon: 'network', keywords: '域名 自动解析 阿里云 腾讯云 DNSPod Cloudflare' },
   { to: '/domains/acme-accounts', label: 'ACME 账户管理', icon: 'cert', keywords: '证书 提供商' },
   { to: '/settings', label: '面板设置', icon: 'settings', keywords: '访问入口 登录' },
   { to: '/settings?tab=mcp', label: 'MCP 接入', icon: 'key', keywords: '令牌 token' },
@@ -144,7 +145,7 @@ watch(() => route.path, async () => {
           <div v-for="group in visibleGroups" :key="group.name" class="nav-group">
             <h2 v-if="group.name">{{ group.name }}</h2>
             <router-link v-for="item in group.links" :key="item.to" :to="item.to" :title="item.label"
-              class="nav-link" :class="{ current: item.to === '/domains' && route.path === '/domains/acme-accounts' }" @click="hideMenu()">
+              class="nav-link" :class="{ current: item.to === '/domains' && route.path.startsWith('/domains/') }" @click="hideMenu()">
               <AppIcon :name="item.icon"/><span>{{ item.label }}</span>
             </router-link>
           </div>

@@ -12,6 +12,8 @@
 - 已安装程序提供 `lpanel manage username <用户名>`、`lpanel manage password` 和 `lpanel manage access [--host <域名或IP或auto>] [--port <端口>] [--login-path <路径>] [--https <on或off>] [--agree-tos]`。管理命令可在子命令后指定 `--root <目录>`，默认为 `/opt/lpanel`。 [安装和命令说明](../../../docs/install.md#在服务器终端管理面板)
 - `lpanel agent join --hub <主面板地址>` 和 `lpanel agent leave` 管理本机到[主面板的连接](./nodes.md)。主面板验证浏览器会话，从节点在主动建立的连接上处理管理请求。三个接入入口使用独立的凭据。
 - 已登录的 `GET /api/v1/system/access` 读取包含 `login_path` 的配置。`PUT /api/v1/system/access/login-path` 接收 `{"login_path":"/abcdef"}` 并返回保存后的完整配置。
+- 服务器公网 IP 由 `GET /api/v1/system/access` 的 `public_ip` 返回。`PUT /api/v1/system/access/public-ip` 提交 `public_ip` 并保存到目标服务器的 `data/config.json`，空字符串启用自动获取。手动值接受公网 IPv4 或 IPv6。保存后返回当前配置，登录地址、监听端口及 Nginx 配置不变。
+- `GET /api/v1/system/access/public-ip/detect` 仅检测地址，返回 `public_ip`。优先使用网卡公网 IPv4，其次是公网 IPv6。网卡无公网地址时，由目标服务器向 [ipify](https://www.ipify.org/) 发起 HTTPS 查询，超时 5 秒，检测失败返回 502。检测结果不会覆盖已保存的手动地址。
 
 ## 3. 请求、响应与环境
 路由统一 /api/v1。成功直接返回 JSON 对象，不再包一层 data；错误返回 {"error":{"code":"可识别代码","message":"中文说明"}}，由 WriteJSON、WriteError 统一输出，ReadJSON 读取输入。

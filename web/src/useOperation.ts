@@ -12,13 +12,13 @@ export function useOperation(get: (id: string) => Promise<Operation>) {
   let controller: AbortController | undefined
   onUnmounted(() => controller?.abort())
   // 返回最终状态；读取失败或被取消时返回 null
-  async function track(op: Operation, text: string, success: string, requestError = '读取操作结果失败') {
+  async function track(op: Operation, text: string, success: string | ((result: Operation) => string), requestError = '读取操作结果失败') {
     controller?.abort()
     const mine = controller = new AbortController()
     label.value = text; busy.value = true
     try {
       const result = await waitOperation(get, op, { signal: mine.signal, onUpdate: value => { operation.value = value } })
-      if (result.status === 'success') { ElMessage.success(success); operation.value = null }
+      if (result.status === 'success') { ElMessage.success(typeof success === 'string' ? success : success(result)); operation.value = null }
       return result
     } catch (e) {
       if (!isAbortError(e)) ElMessage.error(errorText(e, requestError))

@@ -30,22 +30,24 @@ import (
 )
 
 type Binding struct {
-	ID                   string `json:"id"`
-	Kind                 string `json:"kind"`
-	ResourceID           string `json:"resource_id"`
-	Domain               string `json:"domain"`
-	Upstream             string `json:"upstream"`
-	Directory            string `json:"directory"`
-	SPA                  bool   `json:"spa"`
-	Service              string `json:"service"`
-	ContainerPort        int    `json:"container_port"`
-	HostPort             int    `json:"host_port,omitzero"`
-	HTTP2                *bool  `json:"http2,omitempty"`
-	AutoCertificate      bool   `json:"auto_certificate"`
-	CertificateStatus    string `json:"certificate_status"`
-	CertificateAccountID string `json:"certificate_account_id,omitempty"`
-	CertificateError     string `json:"certificate_error"`
-	ExpiresAt            string `json:"expires_at"`
+	ID                   string      `json:"id"`
+	Kind                 string      `json:"kind"`
+	ResourceID           string      `json:"resource_id"`
+	Domain               string      `json:"domain"`
+	Upstream             string      `json:"upstream"`
+	Directory            string      `json:"directory"`
+	SPA                  bool        `json:"spa"`
+	Service              string      `json:"service"`
+	ContainerPort        int         `json:"container_port"`
+	HostPort             int         `json:"host_port,omitzero"`
+	HTTP2                *bool       `json:"http2,omitempty"`
+	DNS                  *bindingDNS `json:"dns,omitempty"`
+	ListenIPv6           bool        `json:"listen_ipv6,omitzero"`
+	AutoCertificate      bool        `json:"auto_certificate"`
+	CertificateStatus    string      `json:"certificate_status"`
+	CertificateAccountID string      `json:"certificate_account_id,omitempty"`
+	CertificateError     string      `json:"certificate_error"`
+	ExpiresAt            string      `json:"expires_at"`
 }
 
 var (
@@ -88,6 +90,7 @@ func (a *App) registerDomains() error {
 	if err := a.registerACMEAccounts(); err != nil {
 		return err
 	}
+	a.registerDNSAccounts()
 	a.Mux.Handle("GET /api/v1/bindings", a.RequireAuth(http.HandlerFunc(a.listBindings)))
 	a.Mux.Handle("GET /api/v1/bindings/http2", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, mode := a.nginxCapabilities(r.Context())
@@ -97,16 +100,17 @@ func (a *App) registerDomains() error {
 		var input struct {
 			Binding
 			ACMEAccountID string `json:"acme_account_id"`
+			SkipDNS       bool   `json:"skip_dns"`
 		}
 		if !ReadJSON(w, r, &input) {
 			return
 		}
-		saved, err := a.SaveBindingWithAccount(r.Context(), input.Binding, input.ACMEAccountID)
+		saved, changed, err := a.saveBinding(r.Context(), input.Binding, input.ACMEAccountID)
 		if err != nil {
 			WriteError(w, 400, "binding_error", err.Error())
 			return
 		}
-		a.writeSavedBinding(w, saved, input.ACMEAccountID)
+		a.writeSavedBinding(w, r, 200, saved, input.ACMEAccountID, changed && !input.SkipDNS)
 	})))
 	a.Mux.Handle("DELETE /api/v1/bindings/{id}", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := a.DeleteBinding(r.Context(), r.PathValue("id")); err != nil {
@@ -118,6 +122,8 @@ func (a *App) registerDomains() error {
 	a.Mux.Handle("POST /api/v1/bindings/{id}/certificate", a.RequireAuth(http.HandlerFunc(a.handleRequestCertificate)))
 	a.Mux.Handle("GET /api/v1/system/access", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { WriteJSON(w, 200, a.currentConfig()) })))
 	a.Mux.Handle("PUT /api/v1/system/access/login-path", a.RequireAuth(http.HandlerFunc(a.saveLoginPath)))
+	a.Mux.Handle("GET /api/v1/system/access/public-ip/detect", a.RequireAuth(http.HandlerFunc(a.handleDetectPublicIP)))
+	a.Mux.Handle("PUT /api/v1/system/access/public-ip", a.RequireAuth(http.HandlerFunc(a.savePublicIP)))
 	a.Mux.Handle("PUT /api/v1/system/access", a.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ACMEEmail  string `json:"acme_email"`
@@ -198,11 +204,26 @@ func (a *App) SaveBinding(ctx context.Context, b Binding) (Binding, error) {
 }
 
 func (a *App) SaveBindingWithAccount(ctx context.Context, b Binding, accountID string) (Binding, error) {
+	saved, _, err := a.saveBinding(ctx, b, accountID)
+	return saved, err
+}
+
+func (a *App) saveBinding(ctx context.Context, b Binding, accountID string) (Binding, bool, error) {
 	a.domainsMu.Lock()
 	defer a.domainsMu.Unlock()
-	return a.saveBindingLocked(ctx, b, accountID)
+	var old Binding
+	if b.ID != "" {
+		var err error
+		old, err = a.binding(ctx, b.ID)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return b, false, err
+		}
+	}
+	saved, err := a.saveBindingLocked(ctx, b, old, accountID)
+	return saved, saved.Domain != old.Domain, err
 }
-func (a *App) saveBindingLocked(ctx context.Context, b Binding, accountID string) (Binding, error) {
+
+func (a *App) saveBindingLocked(ctx context.Context, b, old Binding, accountID string) (Binding, error) {
 	domain, err := normalizeBindingDomain(b.Domain, b.Kind)
 	if err != nil {
 		return b, err
@@ -211,15 +232,10 @@ func (a *App) saveBindingLocked(ctx context.Context, b Binding, accountID string
 	if b.AutoCertificate && strings.HasPrefix(b.Domain, "*.") {
 		return b, errWildcardCertificate
 	}
-	var old Binding
-	oldErr := sql.ErrNoRows
-	if b.ID != "" {
-		old, oldErr = a.binding(ctx, b.ID)
-	}
-	if oldErr == nil && (old.Kind == "program" || b.Kind == "program") && (old.Kind != b.Kind || old.ResourceID != b.ResourceID) {
+	if old.ID != "" && (old.Kind == "program" || b.Kind == "program") && (old.Kind != b.Kind || old.ResourceID != b.ResourceID) {
 		return b, errors.New("不能修改该绑定指向的程序")
 	}
-	if oldErr == nil && b.HTTP2 == nil {
+	if old.ID != "" && b.HTTP2 == nil {
 		b.HTTP2 = old.HTTP2
 	}
 	switch b.Kind {
@@ -251,7 +267,9 @@ func (a *App) saveBindingLocked(ctx context.Context, b Binding, accountID string
 	b.CertificateAccountID = ""
 	b.CertificateError = ""
 	b.ExpiresAt = ""
-	if oldErr == nil && old.Domain == b.Domain {
+	b.DNS, b.ListenIPv6 = nil, false
+	if old.Domain == b.Domain {
+		b.DNS, b.ListenIPv6 = old.DNS, old.ListenIPv6
 		b.CertificateStatus = old.CertificateStatus
 		b.CertificateAccountID = old.CertificateAccountID
 		b.ExpiresAt = old.ExpiresAt
@@ -281,7 +299,7 @@ func (a *App) saveBindingLocked(ctx context.Context, b Binding, accountID string
 	if err := a.applyNginx(ctx); err != nil {
 		rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if oldErr == nil {
+		if old.ID != "" {
 			_ = a.storeBinding(rollbackCtx, old)
 		} else {
 			_, _ = a.DB.ExecContext(rollbackCtx, "DELETE FROM bindings WHERE id=?", b.ID)
@@ -444,7 +462,7 @@ func (a *App) nginxCapabilities(ctx context.Context) (clientAddr string, http2Mo
 
 const (
 	managedNginxHeader    = "# 本文件由 LPanel 管理\n"
-	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：6\n"
+	nginxTemplateRevision = "# LPanel Nginx 配置模板修订号：7\n"
 )
 
 func readManagedNginxConfig(path string) ([]byte, error) {
@@ -497,7 +515,7 @@ log_format lpanel_access escape=json '{"at":$msec,"host":"$host","ip":"$remote_a
 			}
 		}
 		tls := b.CertificateStatus == "enabled"
-		autoIPv6 := b.Kind == "panel" && b.Domain == "_" && slices.ContainsFunc(serverIPs(), netip.Addr.Is6)
+		autoIPv6 := b.ListenIPv6 || b.Kind == "panel" && b.Domain == "_" && slices.ContainsFunc(serverIPs(), netip.Addr.Is6)
 		if b.Kind != "panel" && tls || b.Kind == "panel" && !tls && port != 80 {
 			destination := strings.ReplaceAll(bindingURL(b, config.PanelPort), "://_:", "://$host:")
 			fmt.Fprintf(&out, "server { listen %s80; ", listenPrefix)
@@ -515,20 +533,20 @@ log_format lpanel_access escape=json '{"at":$msec,"host":"$host","ip":"$remote_a
 			port = 443
 		}
 		proxyHTTP2 := tls && (b.Kind == "project" || b.Kind == "program")
-		fmt.Fprintf(&out, "server { listen %s%d", listenPrefix, port)
+		options := ""
 		if tls {
-			out.WriteString(" ssl")
+			options = " ssl"
 			if proxyHTTP2 && http2Mode == nginxHTTP2Shared {
-				out.WriteString(" http2")
+				options += " http2"
 			}
 			if b.Kind == "panel" && ip.IsValid() {
 				// 浏览器打开 IP 地址时不会发送域名 SNI。
-				out.WriteString(" default_server")
+				options += " default_server"
 			}
 		}
-		out.WriteString("; ")
+		fmt.Fprintf(&out, "server { listen %s%d%s; ", listenPrefix, port, options)
 		if autoIPv6 {
-			fmt.Fprintf(&out, "listen [::]:%d; ", port)
+			fmt.Fprintf(&out, "listen [::]:%d%s; ", port, options)
 		}
 		fmt.Fprintf(&out, "server_name %s;\n", serverName)
 		if proxyHTTP2 && http2Mode == nginxHTTP2PerDomain {
@@ -969,18 +987,11 @@ func (a *App) handleRequestCertificate(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, 202, op)
 }
 
-func (a *App) writeSavedBinding(w http.ResponseWriter, saved Binding, accountID string) {
-	var op *Operation
-	if saved.AutoCertificate && saved.CertificateStatus != "enabled" {
-		job, e := a.StartOperation("certificate", func(ctx context.Context) (string, error) {
-			err := a.RequestCertificateWithAccount(ctx, saved.ID, accountID)
-			return "证书申请流程结束", err
-		})
-		if e != nil {
-			WriteError(w, 500, "operation_error", e.Error())
-			return
-		}
-		op = &job
+func (a *App) writeSavedBinding(w http.ResponseWriter, r *http.Request, status int, saved Binding, accountID string, autoDNS bool) {
+	op, err := a.startBindingOperation(r.Context(), []Binding{saved}, accountID, autoDNS && !isIPBinding(saved))
+	if err != nil {
+		WriteError(w, 500, "operation_error", "域名已绑定，后台任务未启动，请在域名与证书中重试")
+		return
 	}
-	WriteJSON(w, 200, map[string]any{"binding": saved, "operation": op, "access_url": a.BindingURL(saved)})
+	WriteJSON(w, status, map[string]any{"binding": saved, "operation": op, "access_url": a.BindingURL(saved)})
 }

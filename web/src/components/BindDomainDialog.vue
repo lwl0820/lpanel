@@ -6,12 +6,13 @@ import {
   ElSwitch, type FormInstance, type FormRules,
 } from 'element-plus'
 import type { Operation } from '../api'
-import { domains, isWildcardHostname, panelLoginURL, type Binding, type HTTP2Mode } from '../domain-api'
+import { domains, isIPAddress, isWildcardHostname, panelLoginURL, type Binding, type HTTP2Mode } from '../domain-api'
 import { projects, type Project, type ProjectBindingTarget, type ProjectRuntimePorts } from '../projects-api'
 import { programs, type Program, type ProgramRuntime } from '../programs-api'
 import { sites, type Site } from '../sites-api'
 import { errorText } from '../format'
 import AcmeAccountSelect from './AcmeAccountSelect.vue'
+import BindingDNSOption from './BindingDNSOption.vue'
 export type BindPreset = { id: string; name: string } & (
   { kind: 'project'; customPorts?: number[] } | { kind: 'site' } | { kind: 'program'; address?: string; port?: number }
 )
@@ -22,7 +23,7 @@ const currentPort = 'current'
 const props = defineProps<{ preset?: BindPreset | null; binding?: Binding | null; editingProjectPorts?: number[] }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ done: [result: BindResult] }>()
-const form = reactive({ target: '', domain: '', port: '', scheme: 'http', http2: true, auto_certificate: false, accountId: '' })
+const form = reactive({ target: '', domain: '', port: '', scheme: 'http', http2: true, autoDNS: true, auto_certificate: false, accountId: '' })
 const formId = useId()
 const domainHintId = useId()
 const portHintId = useId()
@@ -82,9 +83,10 @@ const portGroups = computed(() => {
 const selectedPort = computed(() => portGroups.value.flatMap(group => group.options).find(option => option.value === form.port))
 const choosing = computed(() => !props.binding && !props.preset)
 const wildcardSite = computed(() => kind.value === 'site' && isWildcardHostname(form.domain.trim()))
+const normalizedDomain = computed(() => form.domain.trim().toLowerCase().replace(/\.$/, ''))
+const domainChanged = computed(() => props.binding?.domain !== normalizedDomain.value)
 const requestsCertificate = computed(() => !wildcardSite.value && form.auto_certificate && (
-  props.binding?.certificate_status !== 'enabled' ||
-  props.binding.domain !== form.domain.trim().toLowerCase().replace(/\.$/, '')
+  props.binding?.certificate_status !== 'enabled' || domainChanged.value
 ))
 const rules: FormRules = {
   domain: [{ required: true, whitespace: true, message: '请填写域名', trigger: ['blur', 'change'] }],
@@ -98,6 +100,7 @@ watch(open, async (value, _, onCleanup) => {
     target: '', domain: props.binding?.domain ?? '',
     scheme: editingProxy.value?.upstream.toLowerCase().startsWith('https://') ? 'https' : 'http',
     http2: props.binding?.http2 ?? true,
+    autoDNS: true,
     auto_certificate: props.binding?.auto_certificate ?? false, accountId: '',
   })
   formRef.value?.clearValidate()
@@ -174,7 +177,7 @@ async function submit() {
   saving.value = true; error.value = ''
   const domain = form.domain.trim()
   const http2 = http2Mode.value === 'per_domain' ? form.http2 : undefined
-  const certOptions = { auto_certificate: !wildcardSite.value && form.auto_certificate, acme_account_id: requestsCertificate.value ? form.accountId : undefined }
+  const options = { skip_dns: !form.autoDNS, auto_certificate: !wildcardSite.value && form.auto_certificate, acme_account_id: requestsCertificate.value ? form.accountId : undefined }
   try {
     let operation: Operation | null = null
     let accessURL = ''
@@ -182,7 +185,7 @@ async function submit() {
       const port = selectedPort.value?.target
       if (form.port !== currentPort && !port) return
       operation = (await projects.updateBinding(targetId.value, editingProject.value.id, {
-        domain, scheme: form.scheme, http2, ...certOptions, ...port,
+        domain, scheme: form.scheme, http2, ...options, ...port,
       })).operation
     } else if (kind.value === 'program') {
       const port = form.port === currentPort
@@ -191,22 +194,22 @@ async function submit() {
       if (!port) return
       const result = await domains.save({
         kind: 'program', id: editingProgram.value?.id, resource_id: targetId.value,
-        domain, upstream: `${form.scheme}://${port}`, http2, ...certOptions,
+        domain, upstream: `${form.scheme}://${port}`, http2, ...options,
       })
       operation = result.operation
     } else if (props.binding) {
-      const result = await domains.save({ ...props.binding, domain, ...certOptions })
+      const result = await domains.save({ ...props.binding, domain, ...options })
       operation = result.operation
-      if (result.binding.kind === 'panel' && operation) accessURL = await panelURL(result.binding.domain)
+      if (result.binding.kind === 'panel' && operation && requestsCertificate.value) accessURL = await panelURL(result.binding.domain)
     } else if (kind.value === 'project') {
       if (!selectedPort.value) return
-      operation = (await projects.bind(targetId.value, { domain, ...selectedPort.value.target, scheme: form.scheme, http2, ...certOptions })).operation
+      operation = (await projects.bind(targetId.value, { domain, ...selectedPort.value.target, scheme: form.scheme, http2, ...options })).operation
     } else if (kind.value === 'site') {
-      operation = (await sites.bind(targetId.value, { domain, ...certOptions })).operation
+      operation = (await sites.bind(targetId.value, { domain, ...options })).operation
     } else {
-      const result = await domains.save({ kind: 'panel', resource_id: 'panel', domain, ...certOptions })
+      const result = await domains.save({ kind: 'panel', resource_id: 'panel', domain, ...options })
       operation = result.operation
-      if (operation) accessURL = await panelURL(result.binding.domain)
+      if (operation && requestsCertificate.value) accessURL = await panelURL(result.binding.domain)
     }
     open.value = false
     emit('done', { operation, accessURL, domain })
@@ -217,8 +220,8 @@ async function submit() {
   <el-dialog v-model="open" :title="binding ? `编辑 ${binding.domain}` : preset ? `为 ${preset.name} 绑定域名` : '绑定域名'" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" append-to-body>
     <el-form :id="formId" ref="formRef" :model="form" :rules="rules" label-position="top" class="dialog-form" scroll-to-error @submit.prevent="submit">
       <el-form-item label="域名" prop="domain">
-        <el-input v-model="form.domain" placeholder="例如 blog.example.com" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" :aria-describedby="domainHintId"/>
-        <span :id="domainHintId" class="hint">请先将域名解析到本服务器。<template v-if="wildcardSite">通配符主机名仅支持 HTTP。</template></span>
+        <el-input v-model="form.domain" placeholder="例如 blog.example.com" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" :aria-describedby="wildcardSite ? domainHintId : undefined"/>
+        <span v-if="wildcardSite" :id="domainHintId" class="hint">通配符主机名仅支持 HTTP。</span>
       </el-form-item>
       <el-form-item v-if="choosing" label="指向" prop="target">
         <el-select v-model="form.target" placeholder="选择项目、程序、网站或面板">
@@ -268,6 +271,7 @@ async function submit() {
         <span v-else-if="http2Mode === null" class="hint">暂时无法检查 HTTP/2 支持情况，可重新打开此窗口再试。</span>
         <span v-else-if="http2Mode === 'per_domain'" class="hint">HTTPS 启用后生效。</span>
       </el-form-item>
+      <BindingDNSOption v-if="open && domainChanged && !isIPAddress(normalizedDomain)" v-model="form.autoDNS"/>
       <el-checkbox v-if="!wildcardSite" v-model="form.auto_certificate" name="auto_certificate">自动申请 HTTPS 证书</el-checkbox>
       <AcmeAccountSelect v-if="open && requestsCertificate" v-model="form.accountId"/>
       <p v-if="requestsCertificate" class="hint">申请证书需要公网 80 端口可达。</p>

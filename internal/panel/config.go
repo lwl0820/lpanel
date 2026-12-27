@@ -16,6 +16,7 @@ type Config struct {
 	Listen            string `json:"listen"`
 	PanelPort         int    `json:"panel_port"`
 	PanelDomain       string `json:"panel_domain"`
+	PublicIP          string `json:"public_ip"`
 	LoginPath         string `json:"login_path"`
 	HTTPS             bool   `json:"https"`
 	ReleaseRepository string `json:"release_repository"`

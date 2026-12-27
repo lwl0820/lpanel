@@ -34,7 +34,7 @@ test('防火墙可从独立地址打开', async () => {
 test('已注册页面显示对应标题', async () => {
   const titles: Record<string, string> = {
     '/': '概览', '/nodes': '节点管理', '/projects': '编排项目', '/images': '镜像管理', '/programs': '程序管理', '/sites': '静态网站', '/domains': '域名与证书',
-    '/domains/acme-accounts': 'ACME 账户管理', '/settings': '面板设置',
+    '/domains/acme-accounts': 'ACME 账户管理', '/domains/dns-accounts': 'DNS 账户管理', '/settings': '面板设置',
     '/server/processes': '实时进程', '/server/disks': '磁盘管理',
     '/fleet': '全局总览', '/fleet/operations': '批量运维', '/backups': '备份与恢复',
     '/databases': '数据库', '/tasks': '计划任务', '/alerts': '监控告警',

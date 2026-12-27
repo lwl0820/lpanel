@@ -4,7 +4,7 @@ import { ElButton, ElMessage, ElMessageBox } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import type { Operation } from '../api'
 import { acme, type ACMEAccount } from '../acme-api'
-import { domains, isWildcardHostname, type Binding } from '../domain-api'
+import { bindingMessages, domains, isIPAddress, isWildcardHostname, type Binding } from '../domain-api'
 import { projects, type Project } from '../projects-api'
 import { programs, type Program } from '../programs-api'
 import { sites, type Site } from '../sites-api'
@@ -83,10 +83,10 @@ const rows = computed(() => items.value.map(binding => {
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
   return rows.value.filter(({ binding, state, target, needsAction }) => {
-    if (filter.value === '待处理' && !needsAction) return false
+    if (filter.value === '待处理' && !needsAction && binding.dns?.status !== 'failed') return false
     if (filter.value === '已启用' && binding.certificate_status !== 'enabled') return false
     if (filter.value === '未启用' && state !== 'disabled') return false
-    return [binding.domain, target.name, target.detail].some(value => value.toLowerCase().includes(term))
+    return [binding.domain, target.name, target.detail, binding.dns?.message ?? ''].some(value => value.toLowerCase().includes(term))
   })
 })
 function certificateAccount(b: Binding) {
@@ -94,8 +94,14 @@ function certificateAccount(b: Binding) {
   return account ? `${account.name} · ${account.provider_name}` : ''
 }
 async function follow(op: Operation, domain: string) {
-  const result = await track(op, `为 ${domain} 申请证书`, `${domain} 证书已启用`, accessURL.value ? '访问入口可能已变更，请打开上方新地址确认结果。' : undefined)
+  const result = await track(op, ...bindingMessages(op, domain), accessURL.value ? '访问入口可能已变更，请打开上方新地址确认结果。' : undefined)
   if (result) await load()
+}
+async function resolve(b: Binding) {
+  busy.value = true
+  try { await follow(await domains.resolve(b.id), b.domain) }
+  catch (e) { ElMessage.error(errorText(e, '添加 DNS 解析失败')) }
+  finally { busy.value = false }
 }
 const certificateDialog = ref(false)
 const certificateBinding = ref<Binding | null>(null)
@@ -108,11 +114,12 @@ async function certificateDone(result: CertificateRequestResult) {
   await follow(result.operation, result.binding.domain)
 }
 async function remove(b: Binding) {
-  try { await ElMessageBox.confirm(`解除 ${b.domain} 的域名绑定？`, '解除绑定', { type: 'warning', confirmButtonText: '解除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }) } catch { return }
+  try { await ElMessageBox.confirm(`解除 ${b.domain} 的域名绑定？已有的 DNS 记录会保留。`, '解除绑定', { type: 'warning', confirmButtonText: '解除', cancelButtonText: '取消', confirmButtonClass: 'el-button--danger' }) } catch { return }
   busy.value = true
   try { await domains.remove(b.id); ElMessage.success('已解除绑定'); await load() } catch (e) { ElMessage.error(errorText(e, '解除失败')) } finally { busy.value = false }
 }
 const menu = (b: Binding): MenuItem[] => [
+  ...(isIPAddress(b.domain) ? [] : [{ label: b.dns?.status === 'failed' ? '重试 DNS 解析' : '检查并添加 DNS 解析', icon: 'network', onSelect: () => resolve(b) } satisfies MenuItem]),
   ...(isWildcardHostname(b.domain) ? [] : [{ label: certificateActionLabel(b), icon: 'cert', onSelect: () => certificate(b) } satisfies MenuItem]),
   { label: '编辑', icon: 'edit', onSelect: () => edit(b) },
   ...(b.kind === 'panel' ? [] : [{ label: '解除绑定', icon: 'trash', danger: true, divided: true, onSelect: () => remove(b) } satisfies MenuItem]),
@@ -134,6 +141,7 @@ async function done(result: BindResult) {
   <div class="page">
     <PageHeader title="域名与证书">
       <el-button :disabled="busy || loading" title="刷新" aria-label="刷新域名" @click="reload"><AppIcon name="refresh"/></el-button>
+      <el-button @click="$router.push('/domains/dns-accounts')"><AppIcon name="network"/>DNS 账户</el-button>
       <el-button @click="$router.push('/domains/acme-accounts')"><AppIcon name="cert"/>ACME 账户</el-button>
       <el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button>
     </PageHeader>
@@ -144,7 +152,7 @@ async function done(result: BindResult) {
     </div>
     <OperationBanner :operation="operation" :label="operationLabel" @close="operation = null"/>
     <section class="panel list-panel">
-      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="domains" title="还没有绑定域名" description="先将域名解析到本服务器，再绑定面板、项目、程序或网站。" @retry="reload">
+      <ListState :loading="loading" :error="loadError" :empty="!items.length" icon="domains" title="还没有绑定域名" description="为面板、项目、程序或网站绑定域名。添加 DNS 账户后可自动设置解析。" @retry="reload">
         <template #empty-action><el-button type="primary" :disabled="busy" @click="edit()"><AppIcon name="plus"/>绑定域名</el-button></template>
         <div class="panel-h">
           <div class="segments" role="group" aria-label="筛选证书">
@@ -161,6 +169,7 @@ async function done(result: BindResult) {
                 <td>
                   <b>{{ b.domain }}</b>
                   <span class="sub">{{ KIND[b.kind] }}</span>
+                  <span v-if="b.dns" class="sub" :class="{ danger: b.dns.status === 'failed' }">DNS · {{ b.dns.message }}</span>
                 </td>
                 <td data-label="指向目标"><div>{{ destination.name }}<span v-if="destination.detail" class="sub">{{ destination.detail }}</span></div></td>
                 <td data-label="证书">

@@ -62,6 +62,7 @@ func (a *App) mcpTools() []mcpTool {
 	domain := mcpField{Type: "string", Description: "完整主机名，例如 www.example.com"}
 	account := mcpField{Type: "string", Description: "证书账户的 ID。省略时沿用当前绑定的证书账户或使用默认账户"}
 	autoCert := mcpField{Type: "boolean", Description: "自动申请证书"}
+	skipDNS := mcpField{Type: "boolean", Description: "跳过自动添加解析，默认在已接入的 DNS 账户中匹配新域名"}
 	projectPath := map[string]string{"id": "project_id"}
 	containerPath := map[string]string{"id": "project_id", "containerID": "container_id"}
 	sitePath := map[string]string{"id": "site_id"}
@@ -102,6 +103,7 @@ func (a *App) mcpTools() []mcpTool {
 				"spa":              {Type: "boolean", Description: "开启单页应用回退"},
 				"note":             {Type: "string", Description: "网站备注"},
 				"auto_certificate": autoCert,
+				"skip_dns":         skipDNS,
 				"acme_account_id":  account,
 			}, "hostnames"),
 		newMCPTool("sites_update", "保存静态网站的标识、目录、单页应用回退和备注。修改主机名请调用域名绑定工具。", http.MethodPut, a.handleUpdateSite,
@@ -114,19 +116,19 @@ func (a *App) mcpTools() []mcpTool {
 			}, "site_id", "identifier", "directory", "spa", "note"),
 		newMCPTool("sites_delete", "删除静态网站及其主机名绑定，保留网站目录。", http.MethodDelete, a.handleDeleteSite,
 			map[string]mcpField{"site_id": id}, "site_id"),
-		newMCPTool("bindings_list", "列出域名绑定及证书状态、签发失败原因和到期时间。", http.MethodGet, a.listBindings,
+		newMCPTool("bindings_list", "列出域名绑定、自动解析结果、证书状态、签发失败原因和到期时间。", http.MethodGet, a.listBindings,
 			map[string]mcpField{}),
 		newMCPTool("bindings_add_site", "为静态网站添加主机名绑定。", http.MethodPost, a.handleCreateSiteBinding,
-			map[string]mcpField{"site_id": id, "domain": domain, "auto_certificate": autoCert, "acme_account_id": account},
+			map[string]mcpField{"site_id": id, "domain": domain, "skip_dns": skipDNS, "auto_certificate": autoCert, "acme_account_id": account},
 			"site_id", "domain"),
 		newMCPTool("bindings_update", "修改现有域名绑定的主机名或证书选项，继续使用已保存的目标。", http.MethodPut, a.updateMCPBinding,
-			map[string]mcpField{"binding_id": id, "domain": domain, "auto_certificate": autoCert, "acme_account_id": account},
+			map[string]mcpField{"binding_id": id, "domain": domain, "skip_dns": skipDNS, "auto_certificate": autoCert, "acme_account_id": account},
 			"binding_id", "domain"),
 		newMCPTool("bindings_remove", "解除已绑定的主机名，保留网站目录或项目。", http.MethodDelete, a.deleteMCPBinding,
 			map[string]mcpField{"binding_id": id}, "binding_id"),
 		newMCPTool("certificates_request", "为绑定的域名申请证书，返回后台操作记录。", http.MethodPost, a.handleRequestCertificate,
 			map[string]mcpField{"binding_id": id, "acme_account_id": account}, "binding_id"),
-		newMCPTool("certificates_operation", "按操作 ID 查询证书申请的进度和失败原因。", http.MethodGet, a.mcpCertificateOperation,
+		newMCPTool("certificates_operation", "按操作 ID 查询域名解析和证书申请的进度和失败原因。", http.MethodGet, a.mcpCertificateOperation,
 			map[string]mcpField{"operation_id": id}, "operation_id"),
 	}
 	for i := range tools {
@@ -317,6 +319,7 @@ func (a *App) updateMCPBinding(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Domain          string `json:"domain"`
 		AutoCertificate *bool  `json:"auto_certificate"`
+		SkipDNS         bool   `json:"skip_dns"`
 		ACMEAccountID   string `json:"acme_account_id"`
 	}
 	if !ReadJSON(w, r, &input) {
@@ -334,16 +337,17 @@ func (a *App) updateMCPBinding(w http.ResponseWriter, r *http.Request) {
 		WriteError(w, http.StatusInternalServerError, "binding_error", err.Error())
 		return
 	}
+	old := binding
 	binding.Domain = input.Domain
 	if input.AutoCertificate != nil {
 		binding.AutoCertificate = *input.AutoCertificate
 	}
-	binding, err = a.saveBindingLocked(ctx, binding, input.ACMEAccountID)
+	binding, err = a.saveBindingLocked(ctx, binding, old, input.ACMEAccountID)
 	if err != nil {
 		WriteError(w, http.StatusBadRequest, "binding_error", err.Error())
 		return
 	}
-	a.writeSavedBinding(w, binding, input.ACMEAccountID)
+	a.writeSavedBinding(w, r, 200, binding, input.ACMEAccountID, binding.Domain != old.Domain && !input.SkipDNS)
 }
 
 func (a *App) deleteMCPBinding(w http.ResponseWriter, r *http.Request) {
@@ -372,8 +376,8 @@ func (a *App) deleteMCPBinding(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) mcpCertificateOperation(w http.ResponseWriter, r *http.Request) {
 	operation, err := a.loadOperation(r.Context(), r.PathValue("id"))
-	if err != nil || operation.Kind != "certificate" {
-		WriteError(w, http.StatusNotFound, "not_found", "证书申请记录不存在")
+	if err != nil || !slices.Contains([]string{"certificate", "dns", "dns_certificate"}, operation.Kind) {
+		WriteError(w, http.StatusNotFound, "not_found", "域名解析或证书申请记录不存在")
 		return
 	}
 	WriteJSON(w, http.StatusOK, operation)

@@ -1141,6 +1141,7 @@ func (a *App) bindProject(w http.ResponseWriter, r *http.Request) {
 		HTTP2           *bool                `json:"http2"`
 		AutoCertificate bool                 `json:"auto_certificate"`
 		ACMEAccountID   string               `json:"acme_account_id"`
+		SkipDNS         bool                 `json:"skip_dns"`
 	}
 	if !ReadJSON(w, r, &input) {
 		return
@@ -1210,8 +1211,9 @@ func (a *App) bindProject(w http.ResponseWriter, r *http.Request) {
 	}
 	a.domainsMu.Lock()
 	defer a.domainsMu.Unlock()
+	var old Binding
 	if bindingID != "" {
-		old, err := a.binding(ctx, bindingID)
+		old, err = a.binding(ctx, bindingID)
 		if err != nil || old.Kind != "project" || old.ResourceID != p.ID {
 			WriteError(w, 404, "not_found", "此项目中没有该域名绑定")
 			return
@@ -1229,24 +1231,12 @@ func (a *App) bindProject(w http.ResponseWriter, r *http.Request) {
 			b.HostPort = old.HostPort
 		}
 	}
-	b, err = a.saveBindingLocked(ctx, b, input.ACMEAccountID)
+	b, err = a.saveBindingLocked(ctx, b, old, input.ACMEAccountID)
 	if err != nil {
 		WriteError(w, 400, "binding_error", err.Error())
 		return
 	}
-	var operation *Operation
-	if b.AutoCertificate && b.CertificateStatus != "enabled" {
-		op, e := a.StartOperation("certificate", func(ctx context.Context) (string, error) {
-			err := a.RequestCertificateWithAccount(ctx, b.ID, input.ACMEAccountID)
-			return "证书申请流程结束", err
-		})
-		if e != nil {
-			WriteError(w, 500, "operation_error", e.Error())
-			return
-		}
-		operation = &op
-	}
-	WriteJSON(w, 200, map[string]any{"binding": b, "operation": operation, "access_url": a.BindingURL(b)})
+	a.writeSavedBinding(w, r, 200, b, input.ACMEAccountID, b.Domain != old.Domain && !input.SkipDNS)
 }
 
 func (a *App) listProjects(w http.ResponseWriter, r *http.Request) {

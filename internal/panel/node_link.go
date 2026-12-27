@@ -157,7 +157,7 @@ func nodeManagementPath(path string) bool {
 	}
 	module, _, _ := strings.Cut(rest, "/")
 	switch module {
-	case "server", "system", "projects", "images", "programs", "sites", "bindings", "acme", "operations", "mcp":
+	case "server", "system", "projects", "images", "programs", "sites", "bindings", "acme", "dns", "operations", "mcp":
 		return true
 	}
 	return false

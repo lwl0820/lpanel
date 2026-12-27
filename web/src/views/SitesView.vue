@@ -6,7 +6,7 @@ import {
 } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { sites, type Site } from '../sites-api'
-import { domains, isWildcardHostname, type Binding } from '../domain-api'
+import { bindingMessages, domains, isWildcardHostname, type Binding } from '../domain-api'
 import { useOperation } from '../useOperation'
 import { errorText } from '../format'
 import AppIcon from '../components/AppIcon.vue'
@@ -18,6 +18,7 @@ import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import BindDomainDialog, { type BindPreset, type BindResult } from '../components/BindDomainDialog.vue'
 import AcmeAccountSelect from '../components/AcmeAccountSelect.vue'
+import BindingDNSOption from '../components/BindingDNSOption.vue'
 const items = ref<Site[]>([])
 const bindings = ref<Binding[]>([])
 const loading = ref(true)
@@ -62,7 +63,7 @@ const menu = (item: Site): MenuItem[] => [
 const editor = ref(false)
 const editorError = ref('')
 const selected = ref<Site | null>(null)
-const form = reactive({ identifier: '', directory: '', spa: false, note: '', hostnames: '', auto_certificate: false, accountId: '' })
+const form = reactive({ identifier: '', directory: '', spa: false, note: '', hostnames: '', autoDNS: true, auto_certificate: false, accountId: '' })
 const formRef = ref<FormInstance>()
 const hostnamesHintId = useId()
 const hostnamesErrorId = useId()
@@ -97,6 +98,7 @@ function edit(item?: Site) {
     spa: item?.spa ?? false,
     note: item?.note ?? '',
     hostnames: '',
+    autoDNS: true,
     auto_certificate: false,
     accountId: '',
   })
@@ -127,18 +129,19 @@ async function save() {
     const result = await sites.create({
       ...value,
       hostnames: hostnames.value,
+      skip_dns: !form.autoDNS,
       auto_certificate: requestsCertificate.value,
       acme_account_id: requestsCertificate.value ? form.accountId : undefined,
     })
     editor.value = false
     if (result.certificate_error) {
-      ElMessage.warning(`网站已创建，可通过 HTTP 访问。${result.certificate_error}`)
+      ElMessage.warning(`网站已创建，主机名已绑定。${result.certificate_error}`)
     } else {
       ElMessage.success('网站已创建，主机名已绑定')
     }
     await load(result.operation ? result.bindings : undefined)
     if (result.operation) {
-      void track(result.operation, `为 ${result.identifier} 申请证书`, '普通域名已启用 HTTPS').then(status => {
+      void track(result.operation, ...bindingMessages(result.operation, result.identifier)).then(status => {
         if (status) return load()
       })
     }
@@ -149,13 +152,13 @@ async function save() {
   }
 }
 const editorTitle = computed(() => selected.value ? `编辑 ${selected.value.identifier}` : '新建静态网站')
-// 绑定域名：开启自动证书时跟踪申请结果
+// 绑定后跟踪自动解析和证书申请。
 const binding = ref(false)
 const preset = ref<BindPreset | null>(null)
 function bind(item: Site) { preset.value = { kind: 'site', id: item.id, name: item.identifier }; binding.value = true }
 async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
   if (!result.operation) { ElMessage.success('域名已绑定'); await load(); return }
-  if (await track(result.operation, `为 ${result.domain} 申请证书`, `${result.domain} 证书已启用`)) await load()
+  if (await track(result.operation, ...bindingMessages(result.operation, result.domain))) await load()
 }
 </script>
 <template>
@@ -188,6 +191,10 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
                   <span v-else-if="b.certificate_status === 'failed'" class="tag bad">证书申请失败</span>
                   <span v-if="b.certificate_error" class="err-line">{{ b.certificate_error }}</span>
                 </template>
+                <router-link v-if="b.dns?.status === 'failed' || b.dns?.status === 'unmatched'"
+                  :to="{ path: '/domains', query: { q: b.domain } }" class="link" :title="b.dns.message">
+                  {{ b.dns.status === 'failed' ? '解析失败' : '需确认解析' }}<AppIcon name="chevron"/>
+                </router-link>
               </div>
               <button v-if="!domainsOf(item.id).length" class="link" :disabled="busy" @click="bind(item)"><AppIcon name="plus"/>绑定域名</button>
             </div>
@@ -205,7 +212,7 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
   <el-dialog v-model="editor" :title="editorTitle" class="site-editor" width="min(520px, calc(100vw - 32px))" :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving" append-to-body>
     <el-form id="site-form" ref="formRef" :model="form" :rules="rules" :disabled="saving" :validate-on-rule-change="false" label-position="top" class="dialog-form" scroll-to-error novalidate @submit.prevent="save">
       <el-form-item v-if="!selected" label="主机名" prop="hostnames" :show-message="false">
-        <span :id="hostnamesHintId" class="hint">每行填写一个主机名，可填多个。请先将域名解析到本服务器。</span>
+        <span :id="hostnamesHintId" class="hint">每行填写一个主机名，可填多个。</span>
         <el-input
           v-model="form.hostnames"
           name="hostnames"
@@ -236,6 +243,7 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
       <el-form-item label="备注（可选）" prop="note">
         <el-input v-model="form.note" name="note" type="textarea" :rows="2"/>
       </el-form-item>
+      <BindingDNSOption v-if="editor && !selected" v-model="form.autoDNS"/>
       <el-checkbox v-if="!selected && hasOrdinaryHostname" v-model="form.auto_certificate" name="auto_certificate">自动申请 HTTPS 证书</el-checkbox>
       <p v-if="!selected && hasWildcard" class="hint">{{ hasOrdinaryHostname ? '通配符主机名仅支持 HTTP，自动申请证书仅适用于普通域名。' : '通配符主机名仅支持 HTTP。' }}</p>
       <AcmeAccountSelect v-if="editor && requestsCertificate" v-model="form.accountId"/>

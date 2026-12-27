@@ -155,6 +155,12 @@ func (a *App) operationSummary(r *http.Request, title string) string {
 		switch {
 		case path == "auth/logout":
 			title = "退出登录"
+		case path == "system/access/public-ip":
+			title = "修改服务器公网 IP"
+		case strings.HasPrefix(path, "dns/accounts"):
+			title = map[string]string{"POST": "添加", "PUT": "修改", "DELETE": "删除", "GET": "查看"}[r.Method] + "DNS 账户"
+		case group == "bindings" && strings.HasSuffix(path, "/dns"):
+			title = "检查并添加域名解析"
 		case path == "alerts/check":
 			title = "检查告警"
 		case path == "statistics/retention":

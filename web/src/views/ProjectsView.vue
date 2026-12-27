@@ -8,7 +8,7 @@ import {
 import { useRoute, useRouter } from 'vue-router'
 import { projects, type ContainerAction, type Project, type ProjectContainer, type ProjectPort, type ProjectSaveResult } from '../projects-api'
 import { apiURL } from '../api'
-import { domains, type Binding } from '../domain-api'
+import { bindingMessages, domains, type Binding } from '../domain-api'
 import { useOperation } from '../useOperation'
 import { errorText, formatTime } from '../format'
 import AppIcon from '../components/AppIcon.vue'
@@ -364,7 +364,7 @@ function bind(item: Project) {
   binding.value = true
 }
 async function bound(result: BindResult) {
-  if (result.operation) { if (await track(result.operation, `为 ${result.domain} 申请证书`, `${result.domain} 证书已启用`)) await load(); return }
+  if (result.operation) { if (await track(result.operation, ...bindingMessages(result.operation, result.domain))) await load(); return }
   ElMessage.success('域名已绑定'); await load()
 }
 const editorTitle = computed(() => selected.value ? `编辑 ${selected.value.name}` : '新建编排项目')

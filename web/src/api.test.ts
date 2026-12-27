@@ -77,14 +77,22 @@ test('进入从节点后，业务请求、附件和日志都随节点切换，�
   const { serverFiles } = await import('./server-files-api')
   const { projects } = await import('./projects-api')
   const { programs } = await import('./programs-api')
+  const { dns } = await import('./dns-api')
+  const { domains } = await import('./domain-api')
   await auth.me()
   await nodes.list(new AbortController().signal)
   await request('/server/monitor/summary')
   await projects.operation('op')
+  await domains.detectPublicIP()
+  await domains.setPublicIP('')
+  await dns.list()
+  await domains.resolve('site')
   await auth.logout()
   const base = '/api/v1/nodes/TEST234/proxy'
   expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-    '/api/v1/auth/me', '/api/v1/nodes', base + '/server/monitor/summary', base + '/operations/op', '/api/v1/auth/logout',
+    '/api/v1/auth/me', '/api/v1/nodes', base + '/server/monitor/summary', base + '/operations/op',
+    base + '/system/access/public-ip/detect', base + '/system/access/public-ip',
+    base + '/dns/accounts', base + '/bindings/site/dns', '/api/v1/auth/logout',
   ])
   expect(serverFiles.downloadURL('/a&b')).toBe(base + '/server/files/download?path=%2Fa%26b')
   expect(projects.exportURL('a')).toBe(base + '/projects/a/export')

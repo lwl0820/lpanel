@@ -19,9 +19,9 @@ func TestSecurityMembersAndNodeAccess(t *testing.T) {
 	}
 	user := call(a, "POST", "/api/v1/auth/login", viewer, nil).Result().Cookies()[0]
 	for method, paths := range map[string][]string{
-		"GET":  {"/api/v1/server/files/download?path=/", "/api/v1/nodes/X/proxy/server/files", "/api/v1/nodes/X/proxy/programs", "/api/v1/mcp/tokens", "/api/v1/fleet/jobs", "/api/v1/server/backups", "/api/v1/server/databases", "/api/v1/terminal", "/api/v1/server/logs"},
+		"GET":  {"/api/v1/server/files/download?path=/", "/api/v1/nodes/X/proxy/server/files", "/api/v1/nodes/X/proxy/programs", "/api/v1/mcp/tokens", "/api/v1/fleet/jobs", "/api/v1/server/backups", "/api/v1/server/databases", "/api/v1/terminal", "/api/v1/server/logs", "/api/v1/dns/accounts", "/api/v1/nodes/X/proxy/dns/accounts"},
 		"POST": {"/api/v1/security/users", "/api/v1/nodes/X/proxy/server/monitor/summary", "/api/v1/nodes/batch", "/api/v1/programs", "/api/v1/fleet/run", "/api/v1/nodes/X/proxy/server/tasks/execute", "/api/v1/nodes/X/proxy/server/backups/apply"},
-		"PUT":  {"/api/v1/security/access", "/api/v1/server/statistics/retention", "/api/v1/nodes/X/proxy/server/statistics/retention"},
+		"PUT":  {"/api/v1/security/access", "/api/v1/server/statistics/retention", "/api/v1/nodes/X/proxy/server/statistics/retention", "/api/v1/system/access/public-ip", "/api/v1/nodes/X/proxy/system/access/public-ip"},
 	} {
 		for _, path := range paths {
 			w := call(a, method, path, "{}", user)
