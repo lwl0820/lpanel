@@ -17,6 +17,7 @@ import PageHeader from '../components/PageHeader.vue'
 import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import CertPill from '../components/CertPill.vue'
+import CertificateError from '../components/CertificateError.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import OperationBanner from '../components/OperationBanner.vue'
 import BindDomainDialog, { type BindResult } from '../components/BindDomainDialog.vue'
@@ -177,7 +178,7 @@ async function done(result: BindResult) {
                   <div v-else>
                     <CertPill :state="state"/>
                     <span v-if="b.certificate_account_id" class="sub">{{ certificateAccount(b) }}</span>
-                    <span v-if="b.certificate_error" class="sub danger">{{ b.certificate_error }}</span>
+                    <CertificateError v-if="b.certificate_error" class="sub danger" :message="b.certificate_error"/>
                   </div>
                 </td>
                 <td data-label="到期日期">

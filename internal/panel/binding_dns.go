@@ -242,6 +242,9 @@ func (a *App) startBindingOperation(w http.ResponseWriter, r *http.Request, bind
 			}
 			if err := a.RequestCertificateWithAccount(ctx, b.ID, accountID); err != nil {
 				failures = append(failures, fmt.Errorf("%s：%w", b.Domain, err))
+				if conflict, ok := errors.AsType[*nginxPortConflict](err); ok {
+					logs = append(logs, b.Domain+"："+conflict.detail.Error())
+				}
 			} else {
 				logs = append(logs, b.Domain+"：已启用 HTTPS")
 			}

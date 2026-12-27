@@ -6,7 +6,7 @@ const pills: Record<CertState, [string, string]> = {
   expiring: ['warn', '即将到期'],
   expired: ['bad', '已过期'],
   requesting: ['run', '申请中'],
-  failed: ['bad', '申请失败'],
+  failed: ['bad', '未能启用'],
   disabled: ['idle', '未启用'],
 }
 </script>

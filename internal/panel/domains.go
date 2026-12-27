@@ -54,6 +54,9 @@ var (
 	ordinaryDomain         = regexp.MustCompile(`^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$`)
 	errWildcardCertificate = errors.New("通配符域名仅支持 HTTP 访问")
 	nginxVersion           = regexp.MustCompile(`^nginx version: nginx/([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)`)
+	nginxConfigMarker      = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	nginxReloadError       = regexp.MustCompile(`(?m)^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d \[emerg\] \d+#\d+: (.+)$`)
+	nginxBusyPort          = regexp.MustCompile(`bind\(\) to \S+:(\d+) failed \(98: Address already in use\)`)
 )
 
 func normalizeBindingDomain(domain, kind string) (string, error) {
@@ -686,15 +689,27 @@ func (a *App) applyNginxBindings(ctx context.Context, config Config, items []Bin
 		}
 		return nil
 	}
-	if output, e := a.Command(ctx, "nginx", "-t"); e != nil {
-		return errors.Join(fmt.Errorf("Nginx 配置检查失败：%s：%w", output, e), restore())
+	check, err := a.Command(ctx, "nginx", "-t")
+	if err != nil {
+		return errors.Join(nginxConfigFailure("Nginx 配置检查失败", string(check), err), restore())
 	}
-	if output, e := a.Command(ctx, "systemctl", "reload", "nginx"); e != nil {
-		return errors.Join(fmt.Errorf("Nginx 重载失败：%s：%w", output, e), rollback())
+	// 重载命令可能先返回成功，主进程稍后才把监听失败等原因写入错误日志。
+	before, _ := os.Stat(a.nginxErrorLog)
+	if output, err := a.Command(ctx, "systemctl", "reload", "nginx"); err != nil {
+		return errors.Join(nginxConfigFailure("Nginx 重载失败", string(output), err), rollback())
 	}
 	address, host := localPanelEndpoint(config, "/.lpanel/config")
 	if err := a.NginxProbe(ctx, address, host, marker); err != nil {
-		return errors.Join(fmt.Errorf("Nginx 配置未确认生效：%w", err), rollback())
+		detail := a.nginxReloadDetail(before)
+		if detail == "" {
+			for line := range strings.Lines(string(check)) {
+				if strings.Contains(line, "[warn] conflicting server name") {
+					detail = "检测到重复的站点名称：" + strings.TrimSpace(line)
+					break
+				}
+			}
+		}
+		return errors.Join(nginxConfigFailure("Nginx 配置未确认生效", detail, err), rollback())
 	}
 	if err := SaveConfig(a.Root, config); err != nil {
 		return errors.Join(fmt.Errorf("保存面板配置失败：%w", err), rollback())
@@ -702,6 +717,47 @@ func (a *App) applyNginxBindings(ctx context.Context, config Config, items []Bin
 	a.setConfig(config)
 	return nil
 }
+
+func (a *App) nginxReloadDetail(before os.FileInfo) string {
+	if before == nil || !before.Mode().IsRegular() {
+		return ""
+	}
+	file, err := os.Open(a.nginxErrorLog)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	// 只取本次重载后新增的第一条严重错误，后续的 still could not bind() 不含端口。
+	data, _ := io.ReadAll(io.NewSectionReader(file, before.Size(), 64<<10))
+	match := nginxReloadError.FindSubmatch(data)
+	if match == nil {
+		return ""
+	}
+	return string(match[1])
+}
+
+// 提示中说明如何处理，原始监听错误和本机检查结果保留在操作日志中。
+type nginxPortConflict struct {
+	port   string
+	detail error
+}
+
+func (e *nginxPortConflict) Error() string {
+	return fmt.Sprintf("%s 端口已被占用，Nginx 无法加载新配置。请释放该端口后重试。", e.port)
+}
+
+func (e *nginxPortConflict) Unwrap() error { return e.detail }
+
+func nginxConfigFailure(step, output string, err error) error {
+	if match := nginxBusyPort.FindStringSubmatch(output); match != nil {
+		return &nginxPortConflict{port: match[1], detail: fmt.Errorf("%s\n%w", match[0], err)}
+	}
+	if detail := strings.TrimSpace(output); detail != "" {
+		err = fmt.Errorf("%s：%w", detail, err)
+	}
+	return fmt.Errorf("%s：%w", step, err)
+}
+
 func (a *App) RequestCertificate(ctx context.Context, id string) error {
 	return a.RequestCertificateWithAccount(ctx, id, "")
 }
@@ -758,13 +814,16 @@ func (a *App) RequestCertificateWithAccount(ctx context.Context, id, accountID s
 		return err
 	}
 	b.ExpiresAt, err = a.issueDomainCertificate(ctx, b, account)
-	if err == nil {
+	if err != nil {
+		err = fmt.Errorf("申请证书失败：%w", err)
+	} else {
 		b.CertificateStatus = "enabled"
 		b.CertificateAccountID = account.ID
 		b.CertificateError = ""
-		err = a.storeBinding(ctx, b)
-		if err == nil {
-			err = a.applyNginx(ctx)
+		if err = a.storeBinding(ctx, b); err != nil {
+			err = fmt.Errorf("证书已取得，保存证书状态失败：%w", err)
+		} else if err = a.applyNginx(ctx); err != nil {
+			err = fmt.Errorf("证书已取得，但 %w", err)
 		}
 	}
 	if err != nil {
@@ -776,13 +835,12 @@ func (a *App) RequestCertificateWithAccount(ctx context.Context, id, accountID s
 			b.CertificateAccountID = previous.CertificateAccountID
 			b.ExpiresAt = previous.ExpiresAt
 		}
-		b.CertificateError = fmt.Sprintf("申请或启用证书失败：%v", err)
+		b.CertificateError = err.Error()
 		rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		_ = a.storeBinding(rollbackCtx, b)
-		return fmt.Errorf("%s", b.CertificateError)
 	}
-	return nil
+	return err
 }
 
 func (a *App) issueDomainCertificate(ctx context.Context, b Binding, account ACMEAccount) (string, error) {
@@ -897,6 +955,23 @@ func localPanelEndpoint(config Config, path string) (address, host string) {
 	return scheme + "://" + net.JoinHostPort(panelLoopback(host), fmt.Sprint(config.PanelPort)) + path, host
 }
 
+type nginxProbeFailure struct {
+	cause, lastErr error
+}
+
+func (e *nginxProbeFailure) Error() string {
+	reason := "检查超时"
+	if errors.Is(e.cause, context.Canceled) {
+		reason = "检查已取消"
+	}
+	if errors.Is(e.lastErr, e.cause) {
+		return reason
+	}
+	return reason + "，" + e.lastErr.Error()
+}
+
+func (e *nginxProbeFailure) Unwrap() []error { return []error{e.cause, e.lastErr} }
+
 // probeNginx 在本机回读配置标识。标识留空时检查登录页面和证书覆盖的地址。
 func probeNginx(ctx context.Context, address, host, marker string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -936,15 +1011,36 @@ func probeNginx(ctx context.Context, address, host, marker string) error {
 			}
 			body, readErr := io.ReadAll(io.LimitReader(response.Body, 128))
 			_ = response.Body.Close()
-			if readErr == nil && response.StatusCode == http.StatusOK && string(body) == marker {
+			switch {
+			case readErr != nil:
+				err = fmt.Errorf("HTTP %d，读取响应失败：%w", response.StatusCode, readErr)
+			case response.StatusCode >= 300 && response.StatusCode < 400:
+				err = fmt.Errorf("HTTP %d，检查请求被重定向", response.StatusCode)
+			case response.StatusCode != http.StatusOK:
+				err = fmt.Errorf("返回 HTTP %d，预期 HTTP 200", response.StatusCode)
+			case string(body) == marker:
 				return nil
+			case len(body) == 0:
+				err = errors.New("HTTP 200，响应内容为空")
+			case nginxConfigMarker.Match(body):
+				err = fmt.Errorf("HTTP 200，配置标识不匹配（预期 %.8s…，收到 %.8s…）", marker, body)
+			default:
+				contentType, _, _ := strings.Cut(response.Header.Get("Content-Type"), ";")
+				if contentType == "" {
+					contentType = http.DetectContentType(body)
+				}
+				err = fmt.Errorf("HTTP 200，返回的 %s 内容不含有效的配置标识", contentType)
 			}
-			err = fmt.Errorf("返回的配置标识不匹配")
+		} else if requestErr, ok := errors.AsType[*url.Error](err); ok {
+			err = requestErr.Err
 		}
-		lastErr = err
+		// 总时限恰好在请求中到达时，保留上一次实际收到的结果。
+		if lastErr == nil || !errors.Is(err, ctx.Err()) {
+			lastErr = err
+		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%v：%w", lastErr, ctx.Err())
+			return fmt.Errorf("本机访问 %s（Host %s）%w", address, req.Host, &nginxProbeFailure{ctx.Err(), lastErr})
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -978,7 +1074,13 @@ func (a *App) handleRequestCertificate(w http.ResponseWriter, r *http.Request) {
 	}
 	op, err := a.StartOperation("certificate", func(ctx context.Context) (string, error) {
 		err := a.RequestCertificateWithAccount(ctx, id, input.ACMEAccountID)
-		return "证书申请流程结束", err
+		if conflict, ok := errors.AsType[*nginxPortConflict](err); ok {
+			return conflict.detail.Error(), err
+		}
+		if err != nil {
+			return "", err
+		}
+		return "证书已启用", nil
 	})
 	if err != nil {
 		WriteError(w, 500, "operation_error", err.Error())

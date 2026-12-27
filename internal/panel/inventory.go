@@ -62,7 +62,7 @@ func (a *App) inventory(ctx context.Context) (inventory, error) {
 	for _, b := range bindings {
 		key := b.Kind + "/" + b.ResourceID
 		domains[key] = append(domains[key], b.Domain)
-		status := map[string]string{"enabled": "已启用", "failed": "证书申请失败", "requesting": "申请中"}[b.CertificateStatus]
+		status := map[string]string{"enabled": "已启用", "failed": "未能启用 HTTPS", "requesting": "申请中"}[b.CertificateStatus]
 		problem := b.CertificateStatus == "failed" || b.CertificateError != ""
 		if status == "" {
 			status = "未启用 HTTPS"

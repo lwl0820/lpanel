@@ -16,6 +16,7 @@ import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 import OperationBanner from '../components/OperationBanner.vue'
+import CertificateError from '../components/CertificateError.vue'
 import BindDomainDialog, { type BindPreset, type BindResult } from '../components/BindDomainDialog.vue'
 import AcmeAccountSelect from '../components/AcmeAccountSelect.vue'
 import BindingDNSOption from '../components/BindingDNSOption.vue'
@@ -188,8 +189,8 @@ async function bound(result: Pick<BindResult, 'operation' | 'domain'>) {
                 <template v-else>
                   <a :href="(b.certificate_status === 'enabled' ? 'https' : 'http') + '://' + b.domain" class="text-link" target="_blank" rel="noopener">{{ b.domain }} <AppIcon name="external"/></a>
                   <span v-if="b.certificate_status === 'enabled'" class="tag ok">HTTPS</span>
-                  <span v-else-if="b.certificate_status === 'failed'" class="tag bad">证书申请失败</span>
-                  <span v-if="b.certificate_error" class="err-line">{{ b.certificate_error }}</span>
+                  <span v-else-if="b.certificate_status === 'failed'" class="tag bad">HTTPS 未启用</span>
+                  <CertificateError v-if="b.certificate_error" class="err-line" :message="b.certificate_error"/>
                 </template>
                 <router-link v-if="b.dns?.status === 'failed' || b.dns?.status === 'unmatched'"
                   :to="{ path: '/domains', query: { q: b.domain } }" class="link" :title="b.dns.message">

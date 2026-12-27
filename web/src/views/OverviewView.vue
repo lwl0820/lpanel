@@ -4,7 +4,7 @@ import { readOnly } from '../api'
 import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import { projects, type Project } from '../projects-api'
 import { sites, type Site } from '../sites-api'
-import { domains, panelLoginURL, type Access, type Binding } from '../domain-api'
+import { bindingMessages, domains, panelLoginURL, type Access, type Binding } from '../domain-api'
 import { upgrades, type UpgradeState } from '../upgrade-api'
 import { overviewTodos } from '../cert'
 import { useOperation } from '../useOperation'
@@ -15,6 +15,7 @@ import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import ListState from '../components/ListState.vue'
 import MonitorSummary from '../components/MonitorSummary.vue'
 import OperationBanner from '../components/OperationBanner.vue'
+import CertificateError from '../components/CertificateError.vue'
 import RequestCertificateDialog, { type CertificateRequestResult } from '../components/RequestCertificateDialog.vue'
 import { useMonitorPoll } from '../useMonitorPoll'
 import { serverMonitor } from '../server-monitor-api'
@@ -58,7 +59,7 @@ function certificate(b: Binding) {
   certificateDialog.value = true
 }
 async function certificateDone({ binding, operation }: CertificateRequestResult) {
-  const result = await track(operation, `为 ${binding.domain} 申请证书`, `${binding.domain} 证书已启用`, binding.kind === 'panel' ? '访问入口可能已变更，请到“域名与证书”确认结果。' : undefined)
+  const result = await track(operation, ...bindingMessages(operation, binding.domain), binding.kind === 'panel' ? '访问入口可能已变更，请到“域名与证书”确认结果。' : undefined)
   if (result) await load()
 }
 </script>
@@ -112,8 +113,11 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
               <div v-for="t in todos" :key="t.kind === 'upgrade' ? t.kind : t.binding.id" class="task">
                 <template v-if="t.kind === 'cert-failed'">
                   <AppIcon name="alert" class="danger"/>
-                  <div><b>{{ t.binding.domain }} 证书申请失败</b><p class="sub">{{ t.binding.certificate_error || '请检查域名解析和 80 端口后重试。' }}</p></div>
-                  <el-button size="small" :disabled="busy" @click="certificate(t.binding)">重新申请</el-button>
+                  <div>
+                    <b>{{ t.binding.domain }} 未能启用 HTTPS</b>
+                    <CertificateError class="sub" :message="t.binding.certificate_error || '请检查域名解析和 80 端口后重试。'"/>
+                  </div>
+                  <el-button size="small" :disabled="busy" @click="certificate(t.binding)">重试</el-button>
                 </template>
                 <template v-else-if="t.kind === 'cert-expiring'">
                   <AppIcon name="clock" :class="{ danger: t.days < 0 }"/>

@@ -198,8 +198,10 @@ func (a *App) logCenter(w http.ResponseWriter, r *http.Request) {
 		out, err = a.Command(ctx, "journalctl", args...)
 	case "nginx", "access", "error":
 		path := a.webLogPath()
-		if source == "access" || source == "error" {
-			path = "/var/log/nginx/" + source + ".log"
+		if source == "access" {
+			path = "/var/log/nginx/access.log"
+		} else if source == "error" {
+			path = a.nginxErrorLog
 		}
 		out, err = a.Command(ctx, "tail", "-n", "500", "--", path)
 	case "container":

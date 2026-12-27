@@ -51,6 +51,7 @@ type App struct {
 	detectPublicIP          func(context.Context) (netip.Addr, error)
 	panelIPACMEHTTPClient   *http.Client
 	panelIPCertificateProbe func(context.Context, string, [sha256.Size]byte) error
+	nginxErrorLog           string
 	firewallFS              fs.FS
 	swapProcPath            string
 	fstabPath               string
@@ -134,6 +135,7 @@ func Open(root, version string) (*App, error) {
 		return detectPublicIP(ctx, serverIPs(), http.DefaultClient)
 	}
 	a.NginxProbe = probeNginx
+	a.nginxErrorLog = "/var/log/nginx/error.log"
 	a.panelIPCertificateProbe = probePanelIPCertificate
 	a.firewallFS = os.DirFS("/")
 	a.swapProcPath = "/proc/swaps"

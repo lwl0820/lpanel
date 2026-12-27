@@ -24,6 +24,7 @@ func domainApp(t *testing.T) *App {
 	t.Helper()
 	a, _ := testApp(t)
 	a.Config.NginxConfigDir = filepath.Join(a.Root, "nginx")
+	a.nginxErrorLog = filepath.Join(a.Root, "error.log")
 	a.Config.AgreeTOS = true
 	if err := a.saveLegacyAccessConfig(t.Context(), a.Config); err != nil {
 		t.Fatal(err)
@@ -431,18 +432,9 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
 			a := domainApp(t)
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			b, err := a.SaveBinding(ctx, Binding{Kind: "panel", Domain: "panel.example.com", AutoCertificate: true})
-			if err != nil {
-				t.Fatal(err)
-			}
-			key, err := rsa.GenerateKey(rand.Reader, 2048)
-			if err != nil {
-				t.Fatal(err)
-			}
-			template := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(24 * time.Hour)}
-			der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -450,7 +442,7 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 			if err = os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(filepath.Join(dir, "fullchain.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
+			if err = os.WriteFile(filepath.Join(dir, "fullchain.pem"), acmeTestCertificate(t, b.Domain), 0600); err != nil {
 				t.Fatal(err)
 			}
 			if enabled {
@@ -460,6 +452,10 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 			}
 			old, _ := os.ReadFile(filepath.Join(a.Config.NginxConfigDir, "lpanel.conf"))
 			previous := a.Config
+			const past = "2026/12/27 12:00:00 [emerg] 11#11: bind() to 0.0.0.0:80 failed (98: Address already in use)\n"
+			if err := os.WriteFile(a.nginxErrorLog, []byte(past), 0600); err != nil {
+				t.Fatal(err)
+			}
 			a.NginxProbe = func(_ context.Context, address, host, marker string) error {
 				if strings.Contains(address, "/"+http01Directory+"/") {
 					return nil
@@ -467,11 +463,26 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 				if !strings.HasPrefix(address, "https://127.0.0.1:8443/") {
 					t.Errorf("未探测候选HTTPS：%s", address)
 				}
+				// 重载命令已经成功，主进程稍后才记录监听失败。
+				const current = "2026/12/27 12:01:00 [emerg] 11#11: bind() to 0.0.0.0:443 failed (98: Address already in use)\n" +
+					"2026/12/27 12:01:00 [emerg] 11#11: still could not bind()\n"
+				if err := os.WriteFile(a.nginxErrorLog, []byte(past+current), 0600); err != nil {
+					t.Fatal(err)
+				}
 				cancel()
 				return fmt.Errorf("候选配置标识未生效")
 			}
 			if err = a.RequestCertificate(ctx, b.ID); err == nil {
 				t.Fatal("未生效却报告证书成功")
+			}
+			message := err.Error()
+			if !strings.Contains(message, "证书已取得") || !strings.Contains(message, "443 端口已被占用") ||
+				!strings.Contains(message, "重试") || strings.Contains(message, "配置标识") {
+				t.Fatalf("应直接提示本次冲突的端口和处理办法：%s", message)
+			}
+			conflict, ok := errors.AsType[*nginxPortConflict](err)
+			if !ok || !strings.Contains(conflict.detail.Error(), "0.0.0.0:443") || !strings.Contains(conflict.detail.Error(), "候选配置标识未生效") {
+				t.Fatalf("检查详情应保留实际监听地址和检查结果：%v", err)
 			}
 			data, _ := os.ReadFile(filepath.Join(a.Config.NginxConfigDir, "lpanel.conf"))
 			if string(data) != string(old) {
@@ -480,7 +491,7 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 			if a.Config != previous {
 				t.Fatal("配置HTTPS状态被错误提交")
 			}
-			saved, err := a.binding(context.Background(), b.ID)
+			saved, err := a.binding(t.Context(), b.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -488,7 +499,7 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 			if enabled {
 				expected = "enabled"
 			}
-			if saved.CertificateStatus != expected || saved.CertificateError == "" {
+			if saved.CertificateStatus != expected || saved.CertificateError != message {
 				t.Fatalf("旧证书状态未保留：%+v", saved)
 			}
 		})
@@ -496,7 +507,7 @@ func TestCertificateActivationProbeFailurePreservesPreviousAccess(t *testing.T) 
 }
 
 func TestLocalNginxProbeRequiresMatchingMarker(t *testing.T) {
-	marker := "本次配置标识"
+	const marker = "0123456789abcdef0123456789abcdef"
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != "panel.example.com" || r.URL.Path != "/.lpanel/config" {
 			t.Error("探针主机或路径错误")
@@ -507,13 +518,51 @@ func TestLocalNginxProbeRequiresMatchingMarker(t *testing.T) {
 		_, _ = io.WriteString(w, marker)
 	}))
 	defer server.Close()
-	if err := probeNginx(context.Background(), server.URL+"/.lpanel/config", "panel.example.com", marker); err != nil {
+	if err := probeNginx(t.Context(), server.URL+"/.lpanel/config", "panel.example.com", marker); err != nil {
 		t.Fatalf("本机测试证书应可确认标识：%v", err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
-	if err := probeNginx(ctx, server.URL+"/.lpanel/config", "panel.example.com", "另一版本"); err == nil {
-		t.Fatal("旧标识被误判为新配置")
+	err := probeNginx(ctx, server.URL+"/.lpanel/config", "panel.example.com", "abcdef0123456789abcdef0123456789")
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "超时") || strings.Contains(err.Error(), "context deadline exceeded") ||
+		!strings.Contains(err.Error(), "01234567") || !strings.Contains(err.Error(), "abcdef01") || !strings.Contains(err.Error(), "HTTP 200") {
+		t.Fatalf("应区分本次标识和实际返回的标识：%v", err)
+	}
+}
+
+func TestLocalNginxProbeReportsUnexpectedResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		want   string
+	}{
+		{"页面不存在", 404, "HTTP 404"},
+		{"重定向", 301, "重定向"},
+		{"返回网页", 200, "text/html"},
+		{"响应中断", 200, "unexpected EOF"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				if tc.status == 301 {
+					w.Header().Set("Location", "/private-login")
+				}
+				if tc.name == "响应中断" {
+					w.Header().Set("Content-Length", "120")
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, "<html>private-page</html>")
+			}))
+			defer server.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+			defer cancel()
+			address := server.URL + "/.lpanel/config"
+			err := probeNginx(ctx, address, "panel.example.com", "本次配置标识")
+			if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), tc.want) ||
+				!strings.Contains(err.Error(), address) || !strings.Contains(err.Error(), "panel.example.com") || strings.Contains(err.Error(), "private-") {
+				t.Fatalf("应说明检查入口和响应异常，不输出网页正文或登录路径：%v", err)
+			}
+		})
 	}
 }
 
