@@ -21,6 +21,7 @@ function openFleet(action: 'upgrade' | 'task') {
 const items = computed(() => data.value?.nodes ?? [])
 const states = { online: '在线', offline: '离线', pending: '待接入', expired: '命令过期' }
 const filters = { all: '全部', online: '在线', offline: '离线', pending: '待接入' }
+const filtersOpen = ref(false)
 const filter = ref<keyof typeof filters>('all')
 const query = ref('')
 const group = ref('')
@@ -143,7 +144,10 @@ const outcome = computed(() => results.value.map(result => {
     <section class="panel list-panel">
       <div class="panel-h">
         <h2>从节点 <span class="tag">{{ online }} / {{ items.length }} 在线</span></h2>
-        <div v-if="items.length" class="list-tools">
+        <button v-if="items.length" class="link filter-toggle" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+          {{ filtersOpen ? '收起筛选' : filter !== 'all' || group || query ? '已筛选' : '筛选' }}<AppIcon :name="filtersOpen ? 'up' : 'down'"/>
+        </button>
+        <div v-if="items.length" class="list-tools" :class="{ open: filtersOpen }">
           <div class="segments" aria-label="按状态筛选">
             <button v-for="(label,key) in filters" :key="key" :aria-pressed="filter === key" @click="filter = key">{{ label }}</button>
           </div>
@@ -155,7 +159,7 @@ const outcome = computed(() => results.value.map(result => {
       </div>
       <ListState :loading="loading && !data" :error="data ? '' : error" :empty="!items.length" icon="server" title="还没有从节点"
         description="添加节点后，在另一台服务器上运行安装命令，即可在这里查看用量和管理服务器。" @retry="refresh">
-        <div v-if="visible.length" class="batch actions">
+        <div v-if="visible.length" class="batch actions" :class="{ empty: !targets.length }">
           <label class="inline">
             <input type="checkbox" :checked="checked" :indeterminate="!!targets.length && !checked" @change="selected = checked ? [] : visible.map(item => item.id)"/>
             {{ targets.length ? '已选 ' + targets.length + ' 台' : '全选' }}
@@ -252,6 +256,7 @@ const outcome = computed(() => results.value.map(result => {
 </template>
 
 <style scoped>
+.filter-toggle { display: none; }
 .local { flex: none; display: grid; grid-template-columns: minmax(185px,1fr) minmax(300px,1.5fr) auto; align-items: center; padding: 18px var(--pad); gap: 28px; }
 .local h2 { display: flex; gap: 10px; align-items: center; }
 .local .tile { width: 46px; height: 46px; }
@@ -283,11 +288,20 @@ input[type=checkbox] { margin: 0; width: 16px; height: 16px; flex: none; cursor:
   .selected { background: var(--selected); }
   .metrics { margin: 6px 0; }
 }
-@media(max-width:580px) {
-  .list-tools { width: 100%; }
+@media(max-width:580px), (max-height:500px) {
+  .filter-toggle { display: inline-flex; }
+  .list-tools:not(.open),.batch.empty :deep(.el-button) { display: none; }
+  .list-tools { width: 100%; gap: 8px; }
+  .list-tools :deep(.query-field) { flex: 1 1 130px; width: auto; }
+  .batch,.local { padding-block: 9px; }
+  .local { gap: 8px; }
   .local .tile { display: none; }
   .batch { gap: 7px; }
   .batch label { min-width: 0; margin-right: auto; }
+}
+@media(min-width:600px) and (max-height:500px) {
+  .local { grid-template-columns: minmax(165px,1fr) minmax(235px,1.5fr) auto; padding-block: 5px; }
+  .local > :deep(.usage) { grid-row: 1; grid-column: 2; }
 }
 @media(max-width:374px) {
   .batch { display: grid; grid-template-columns: 1fr 1fr; }

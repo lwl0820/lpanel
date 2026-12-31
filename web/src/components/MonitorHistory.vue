@@ -176,17 +176,25 @@ const disk = computed(() => ({
 </template>
 
 <style scoped>
-.history { padding: 20px var(--pad) 24px; }
-.history-head, .range { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.history { padding: 12px var(--pad); display: flex; flex-direction: column; }
+.history-head, .range { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.history > :deep(.trend) { flex: 1; min-height: 200px; }
 .history-head { justify-content: space-between; }
 .history-head .link { font-size: 13px; min-height: 34px; }
 .segments button { padding-inline: 8px; }
 @media (max-width: 540px) {
-  .segments { display: grid; grid-template-columns: repeat(3,1fr); width: 100%; }
-  .segments button { padding-inline: 0; }
+  .segments { flex-wrap: nowrap; overflow-x: auto; width: 100%; white-space: nowrap; }
+  .segments button { padding: 6px 7px; font-size: 12px; flex: 1; }
 }
 .range { align-items: end; padding: 12px; border-radius: 12px; background: var(--wash); }
 .range label { font-size: 13px; min-width: 0; }
 .range input { display: block; margin-top: 5px; }
-.graphs { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,350px),1fr)); gap: 32px; }
+.graphs {
+  flex: 1 0 auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr));
+  grid-auto-rows: minmax(200px,1fr); gap: 20px 32px;
+}
+.graphs > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media(max-width:900px) {
+  .graphs { grid-template-columns: 1fr; }
+}
 </style>

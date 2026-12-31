@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest'
 import { createMemoryHistory } from 'vue-router'
 import { createAppRouter, pageTitle } from './router'
+import { groups } from './navigation'
 async function open(path: string) {
   const router = createAppRouter(createMemoryHistory())
   await router.push(path)
@@ -64,4 +65,9 @@ test('DNS 设置可从独立地址打开', async () => {
   const route = await open('/server/dns')
   expect(route.path).toBe('/server/dns')
   expect(pageTitle(route)).toBe('DNS 设置 · LPanel')
+})
+
+test('所有业务路由在五种布局共用的导航中各有一个入口', () => {
+  const paths = createAppRouter(createMemoryHistory()).getRoutes().filter(r => r.meta.title).map(r => r.path)
+  expect(groups.flatMap(g => g.links.map(l => l.to)).sort()).toEqual(paths.sort())
 })

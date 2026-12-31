@@ -24,6 +24,7 @@ import App from './App.vue'
 import { createAppRouter } from './router'
 import { initTheme } from './theme'
 import './style.css'
+import './layout.css'
 
 initTheme()
 const loginPath = document.querySelector<HTMLMetaElement>('meta[name="lpanel-login-path"]')?.content ?? ''

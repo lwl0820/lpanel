@@ -248,7 +248,7 @@ async function submit() {
 </template>
 
 <style scoped>
-.operation { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--gap); }
+.operation { min-height: 0; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--gap); }
 .filter :deep(.query-field) { flex: 1 1 190px; width: auto; }
 .filter .el-select { max-width: 144px; }
 .choices { margin: 14px 0; max-height: 385px; overflow: auto; display: grid; gap: 7px; }

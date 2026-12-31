@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
+import { readOnly } from '../api'
 import { formatBytes, formatPercent, formatSampleTime, usagePercent } from '../format'
 import { serverMonitor } from '../server-monitor-api'
 import { useMonitorPoll } from '../useMonitorPoll'
@@ -13,7 +14,7 @@ const { data: disks, error: diskError } = useMonitorPoll(serverMonitor.disks, '�
       <h2>磁盘空间</h2>
       <div class="inline">
         <span v-if="disks && !diskError" class="sample-time">采样于 {{ formatSampleTime(disks.at) }}</span>
-        <router-link class="link" to="/server/disks">磁盘管理<AppIcon name="chevron"/></router-link>
+        <router-link v-if="!readOnly" class="link" to="/server/disks">磁盘管理<AppIcon name="chevron"/></router-link>
       </div>
     </div>
     <p v-if="diskError" class="panel-b muted" role="status">{{ diskError }}</p>

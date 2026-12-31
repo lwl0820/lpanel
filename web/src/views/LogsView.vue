@@ -12,9 +12,10 @@ import PageHeader from '../components/PageHeader.vue'
 interface Entry { id: number; created_at: number; username: string; ip: string; action: string; success: number }
 interface Logs { items?: Entry[]; text?: string }
 const sources = { operation: '面板操作', login: '登录记录', system: '系统日志', service: '系统服务', nginx: '网站访问', access: 'Nginx 访问', error: 'Nginx 错误', container: '容器日志' }
+const props = defineProps<{ docked?: boolean }>()
 const route = useRoute()
-const source = ref(String(route.query.source || 'operation'))
-const target = ref(String(route.query.target || ''))
+const source = ref(props.docked ? 'system' : String(route.query.source || 'operation'))
+const target = ref(props.docked ? '' : String(route.query.target || ''))
 const targets = ref<{ value: string; label: string }[]>([])
 const targetError = ref('')
 const query = ref('')
@@ -74,7 +75,7 @@ function page(before?: number) {
       <span class="inline">自动刷新 <el-switch v-model="auto" aria-label="自动刷新"/></span>
       <el-button :loading="loading" @click="load"><AppIcon v-if="!loading" name="refresh"/>刷新</el-button>
     </PageHeader>
-    <section class="panel">
+    <section class="panel list-panel">
       <div class="panel-h">
         <div class="list-tools">
           <el-select v-model="source" aria-label="日志来源" @change="switchSource">

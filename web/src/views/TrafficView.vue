@@ -40,35 +40,44 @@ const counters = computed(() => {
     <div v-if="error" class="banner bad">{{ error }} <button class="link" @click="refresh">重新读取</button></div>
     <template v-if="data">
       <MetricStrip :items="counters"/>
-      <section class="panel">
-        <div class="panel-h"><h2>近 30 天流量</h2><div class="inline legend"><span>下载</span><span>上传</span></div></div>
-        <div v-if="data.days.length" class="chart">
-          <div class="scale"><span>{{ formatBytes(max) }}</span><span>{{ formatBytes(max/2) }}</span><span>0</span></div>
-          <div class="bars">
-            <div v-for="d in data.days" :key="d.day" class="bar" tabindex="0">
-              <div class="tip">{{ d.day }}<br>下载 {{ formatBytes(d.rx) }}<br>上传 {{ formatBytes(d.tx) }}</div>
-              <i class="tx" :style="{ height: (d.tx / max * 100) + '%' }"/>
-              <i class="rx" :style="{ height: (d.rx / max * 100) + '%' }"/>
-              <span>{{ d.day.slice(5) }}</span>
+      <div class="breakdown">
+        <section class="panel daily">
+          <div class="panel-h"><h2>近 30 天流量</h2><div class="inline legend"><span>下载</span><span>上传</span></div></div>
+          <div v-if="data.days.length" class="chart">
+            <div class="scale"><span>{{ formatBytes(max) }}</span><span>{{ formatBytes(max/2) }}</span><span>0</span></div>
+            <div class="bars">
+              <div v-for="d in data.days" :key="d.day" class="bar" tabindex="0">
+                <div class="tip">{{ d.day }}<br>下载 {{ formatBytes(d.rx) }}<br>上传 {{ formatBytes(d.tx) }}</div>
+                <i class="tx" :style="{ height: (d.tx / max * 100) + '%' }"/>
+                <i class="rx" :style="{ height: (d.rx / max * 100) + '%' }"/>
+                <span>{{ d.day.slice(5) }}</span>
+              </div>
             </div>
           </div>
-        </div>
-        <div v-else class="panel-b muted">等待网卡采样</div>
-        <div class="panel-f hint">流量按服务器本地时间统计，合计下载与上传。已排除回环、Docker 网桥和 veth 接口。</div>
-      </section>
-      <section class="panel">
-        <div class="panel-h"><h2>月度流量</h2></div>
-        <div class="tbl-wrap"><table class="rtable">
-          <thead><tr><th>月份</th><th>下载</th><th>上传</th><th>合计</th></tr></thead>
-          <tbody><tr v-for="m in data.months" :key="m.month"><td><strong>{{ m.month }}</strong></td><td data-label="下载">{{ formatBytes(m.rx) }}</td><td data-label="上传">{{ formatBytes(m.tx) }}</td><td data-label="合计" class="sum">{{ formatBytes(m.rx+m.tx) }}</td></tr></tbody>
-        </table></div>
-      </section>
+          <div v-else class="panel-b muted">等待网卡采样</div>
+          <div class="panel-f hint">流量按服务器本地时间统计，合计下载与上传。已排除回环、Docker 网桥和 veth 接口。</div>
+        </section>
+        <section class="panel list-panel">
+          <div class="panel-h"><h2>月度流量</h2></div>
+          <div class="tbl-wrap"><table class="rtable">
+            <thead><tr><th>月份</th><th>下载</th><th>上传</th><th>合计</th></tr></thead>
+            <tbody><tr v-for="m in data.months" :key="m.month"><td><strong>{{ m.month }}</strong></td><td data-label="下载">{{ formatBytes(m.rx) }}</td><td data-label="上传">{{ formatBytes(m.tx) }}</td><td data-label="合计" class="sum">{{ formatBytes(m.rx+m.tx) }}</td></tr></tbody>
+          </table></div>
+        </section>
+      </div>
     </template>
   </div>
 </template>
 
 <style scoped>
-.chart { display: flex; gap: 12px; margin: 28px var(--pad) 48px; height: 190px; font-size: 12px; color: var(--muted); }
+.breakdown { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-height: 0; }
+.breakdown > .panel { flex: 1; min-height: 0; overflow: auto; }
+.breakdown .daily { flex: 1.2; }
+@media(min-width:600px) and (max-height:540px) {
+  .breakdown { flex-direction: row; }
+}
+.stage:has(.dock.open) .breakdown { flex-direction: row; }
+.chart { display: flex; gap: 12px; margin: 28px var(--pad) 48px; height: clamp(120px,19vh,205px); font-size: 12px; color: var(--muted); }
 .scale { display: flex; flex-direction: column; justify-content: space-between; align-items: end; margin-block: -9px; }
 .bars { flex: 1; display: flex; border-block: 1px solid var(--line); background: linear-gradient(to bottom,transparent calc(50% - .5px),var(--line) 50%,transparent calc(50% + .5px)); }
 .bar { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }

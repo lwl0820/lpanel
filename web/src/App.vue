@@ -97,8 +97,12 @@ async function logout() {
     <div v-if="loading" class="boot" role="status"><AppIcon name="logo"/>正在连接面板…</div>
     <LoginCard v-else-if="!user" v-model:captcha-answer="captchaAnswer" v-model:code="code" :totp-required="totpRequired" :error="error" :submitting="submitting"
       :captcha="captcha" :captcha-loading="captchaLoading" :captcha-error="captchaError" @refresh-captcha="loadCaptcha(true)" @submit="login"/>
-    <WorkspaceShell v-else :username="user.username" @logout="logout">
-      <router-view v-if="canVisit(route.path)"/>
+    <WorkspaceShell v-else v-slot="{ keepTerminal }" :username="user.username" @logout="logout">
+      <router-view v-if="canVisit(route.path)" v-slot="{ Component }">
+        <KeepAlive :include="keepTerminal ? ['TerminalView'] : []">
+          <component :is="Component"/>
+        </KeepAlive>
+      </router-view>
       <section v-else class="panel panel-b">当前为只读账号。<router-link class="link" to="/">查看服务器概览</router-link></section>
     </WorkspaceShell>
   </el-config-provider>

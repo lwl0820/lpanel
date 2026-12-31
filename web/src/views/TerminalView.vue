@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElButton, ElDialog, ElForm, ElFormItem, ElOption, ElSelect } from 'element-plus'
 import { nodeID } from '../api'
@@ -12,7 +12,7 @@ import TerminalPane from '../components/TerminalPane.vue'
 
 interface Session { id: number; node: string; container: string; name: string; shell: string; status: string }
 const route = useRoute()
-const { data, error } = useMonitorPoll(nodes.list, '读取节点失败')
+const { data, error, paused } = useMonitorPoll(nodes.list, '读取节点失败')
 const servers = computed(() => [{ id: '', name: '主面板', state: 'online' }, ...(data.value?.nodes ?? [])])
 const serverName = (id: string) => servers.value.find(item => item.id === id)?.name || id
 const tabs = ref<Session[]>([])
@@ -55,11 +55,22 @@ function close(i: number) {
   const [removed] = tabs.value.splice(i, 1)
   if (removed.id === active.value) active.value = tabs.value[Math.min(i, tabs.value.length - 1)]?.id || 0
 }
-onMounted(() => {
+onDeactivated(() => { paused.value = true })
+onActivated(() => {
+  paused.value = false
+  if (route.query.container && route.query.container !== container.value) {
+    const existing = tabs.value.find(tab => tab.node === nodeID && tab.container === route.query.container)
+    if (existing) active.value = existing.id
+    else openTarget()
+  }
+})
+onMounted(openTarget)
+function openTarget() {
+  node.value = nodeID
   container.value = String(route.query.container || '')
   shell.value = container.value ? 'sh' : 'bash'
   openSession(String(route.query.name || ''))
-})
+}
 </script>
 
 <template>
@@ -101,13 +112,12 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.terminal { grid-template-rows: auto auto minmax(0,1fr); height: calc(100dvh - 64px); min-height: 510px; gap: 12px; }
-.tabs { display: flex; gap: 8px; overflow-x: auto; }
+.terminal { gap: var(--gap); }
+.terminal :deep(.console) { flex: 1; min-height: 0; }
+.tabs { display: flex; flex: none; gap: 8px; overflow-x: auto; }
 .session { display: flex; align-items: center; gap: 5px; padding-left: 12px; white-space: nowrap; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--secondary); }
 .session.active { border-color: var(--accent); color: var(--accent); background: var(--tint); }
 .session .inline { height: 100%; gap: 7px; color: inherit; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .dot.online { background: #12ad81; }
-:global(.remote) .terminal { height: calc(100dvh - 135px); }
-@media(max-width:820px) { .terminal { height: calc(100dvh - 105px); } :global(.remote) .terminal { height: calc(100dvh - 177px); } }
 </style>

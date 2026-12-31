@@ -9,6 +9,8 @@ web/src/
 ├── main.ts              按需导入 Element Plus 样式，初始化主题、路由和应用
 ├── App.vue              会话、登录、验证码、中文语言包、路由视图和页面标题
 ├── router.ts            路由与页面标题，配有 router.test.ts
+├── navigation.ts         五种布局共用的导航分组、页面和搜索关键词
+├── layout.css             各布局的配色、间距与窄屏样式
 ├── style.css            深浅配色、Element Plus 变量映射、公共布局与控件样式
 ├── theme.ts             读取浏览器外观偏好并切换主题
 ├── api.ts               request()、auth、Operation 类型
@@ -24,7 +26,7 @@ web/src/
 ```
 
 ## 模块组织
-- 新增页面时，在 `views/XxxView.vue` 写页面，在 `router.ts` 加路由和 `meta.title`。主导航入口放入 `WorkspaceShell.vue` 的 `groups`，仅需搜索访问的子页面放入 `pages`。
+- 新增页面时，在 `views/XxxView.vue` 写页面，在 `router.ts` 加路由和 `meta.title`。主导航入口放入 `navigation.ts` 的 `groups`，仅需搜索访问的子页面放入 `pages`。
 - 页面专用的对话框和抽屉留在该页面。多个页面共用的界面，或有独立职责的界面区域，可移到 `components/`。
 - 共用的计算、格式化和轮询等纯逻辑放在 `.ts` 模块。Vitest 在 Node.js 环境运行，纯逻辑模块应可独立测试。按实际回归风险补充 `*.test.ts`。
 - 界面调整集中在页面和组件。接口变化时同步更新对应的 `*-api.ts` 与调用方。

@@ -294,19 +294,20 @@ pre { white-space: pre-wrap; background: #142729; color: #d6eee8; padding: 16px;
 .sample-time { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
 .sample-time::before { content: ''; width: 7px; height: 7px; border-radius: 100%; background: var(--cpu); box-shadow: 0 0 0 4px var(--tint); }
 
-/* 桌面端只约束路由根节点，内嵌的 .page 仍按内容排版。 */
-@media (min-width: 821px) {
-  .content > .page { height: 100%; display: flex; flex-direction: column; }
-  .content > .page > .page-head { flex: none; }
-  .content > .page > :is(.banner, .el-alert, .log) { flex: none; max-height: 24dvh; overflow: auto; }
-  .content > .page > :is(.panel, .state, .settings-grid), .scroll-region {
-    min-height: 0; overflow: auto;
-  }
-  .content > .page > .panel-b { flex-shrink: 0; max-height: 32dvh; }
-  .list-panel { display: flex; flex-direction: column; }
-  .list-panel > * { flex: none; }
-  .list-panel > :is(.tbl-wrap, .table-scroll) { flex: 0 1 auto; min-height: 104px; }
+/* 标题驻留，内容组件各自滚动。嵌套的 .page 仍按内容排版。 */
+.content > .page { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.content > .page > .page-head { flex: none; max-height: 30%; overflow: auto; }
+.content > .page > :is(.banner,.el-alert,.log) { flex: none; max-height: 22%; overflow: auto; }
+.content > .page > :is(.panel,.state,.settings-grid,.groups,.page), .scroll-region {
+  min-height: 0; overflow: auto;
 }
+.content > .page > :is(.panel-b,.panel-h) { flex: none; max-height: 34%; }
+.content > .page > .panel:has(> .tbl-wrap) { flex: 1; }
+.content > .page > div:has(> .segments:only-child) > .segments { max-width: 100%; flex-wrap: nowrap; overflow-x: auto; white-space: nowrap; }
+.content > .page > .list-panel { flex: 1; }
+.list-panel { display: flex; flex-direction: column; }
+.list-panel > * { flex: none; }
+.list-panel > :is(.tbl-wrap,.table-scroll,.log-output) { flex: 1; min-height: 104px; max-height: none; }
 @media (min-width: 981px) {
   .list-panel .rtable thead th { position: sticky; top: 0; z-index: 1; }
 }

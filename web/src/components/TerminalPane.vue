@@ -83,7 +83,7 @@ onUnmounted(() => {
 
 <style scoped>
 .console { min-height: 340px; display: grid; grid-template-rows: 1fr auto; color: #deefed; background: #101b22; border-radius: var(--radius); overflow: hidden; }
-.screen { margin: 15px 6px 8px 15px; min-width: 0; min-height: 0; position: relative; }
+.screen { overflow: hidden; margin: 15px 6px 8px 15px; min-width: 0; min-height: 0; position: relative; }
 .screen :deep(.xterm) { position: absolute; inset: 0; }
 .controls { padding: 8px 12px; border-top: 1px solid #ffffff22; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .controls button { border-radius: 5px; background: #ffffff12; font-size: 12px; padding: 6px 10px; }

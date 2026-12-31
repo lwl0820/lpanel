@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { formatPercent, formatTime } from '../format'
-import { darkMode } from '../theme'
+import { darkMode, layout } from '../theme'
 import type { MonitorRange } from '../server-monitor-api'
 
 const props = defineProps<{
@@ -12,7 +12,7 @@ const props = defineProps<{
 }>()
 const canvas = useTemplateRef('canvas')
 const width = ref(0)
-const height = 158
+const chartHeight = ref(158)
 const cursor = ref<number>()
 const stamp = (at: number) => formatTime(new Date(at * 1000).toISOString())
 const valueText = (n: number | null) => n === null ? '暂无数据' : props.raw ? n.toFixed(2) : formatPercent(n)
@@ -56,12 +56,16 @@ function move(step: number) {
 }
 watch(canvas, (element, _, onCleanup) => {
   if (!element) return
-  const observer = new window.ResizeObserver(([entry]) => { width.value = entry.contentRect.width })
+  const observer = new window.ResizeObserver(([entry]) => {
+    width.value = entry.contentRect.width
+    chartHeight.value = entry.contentRect.height
+  })
   observer.observe(element)
   onCleanup(() => observer.disconnect())
 })
-watch([canvas, width, () => props.range, () => props.series, darkMode], ([element, w]) => {
-  if (!element || !w) return
+watch([canvas, width, () => props.range, () => props.series, darkMode, layout, chartHeight], ([element, w]) => {
+  const height = chartHeight.value
+  if (!element || !w || !height) return
   const ctx = element.getContext('2d')
   if (!ctx) return
   const ratio = window.devicePixelRatio
@@ -136,14 +140,14 @@ watch([canvas, width, () => props.range, () => props.series, darkMode], ([elemen
 </template>
 
 <style scoped>
-.trend { min-width: 0; }
+.trend { min-width: 0; display: flex; flex-direction: column; }
 figcaption, figcaption span, .axis { display: flex; align-items: center; }
-figcaption { flex-wrap: wrap; gap: 6px 18px; min-height: 30px; margin-bottom: 22px; font-size: 13px; }
+figcaption { flex-wrap: wrap; gap: 6px 18px; min-height: 30px; margin-bottom: 13px; font-size: 13px; }
 figcaption span { gap: 6px; }
 figcaption span::before { content: ''; width: 9px; height: 9px; border-radius: 3px; background: var(--series); }
 figcaption :deep(.el-select) { margin-left: auto; width: 116px; }
-.plot { position: relative; margin: 0 2px 32px 40px; }
-canvas { display: block; width: 100%; height: 158px; position: relative; cursor: crosshair; touch-action: pan-y; }
+.plot { flex: 1; min-height: 115px; position: relative; margin: 0 2px 32px 40px; }
+canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; cursor: crosshair; touch-action: pan-y; }
 .tick { position: absolute; width: 100%; border-top: 1px dashed var(--line); }
 .tick span { position: absolute; right: calc(100% + 8px); transform: translateY(-54%); }
 .tick span, .axis { color: var(--muted); font-size: 12px; }

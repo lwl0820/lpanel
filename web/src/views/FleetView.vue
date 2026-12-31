@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElButton, ElOption, ElSelect } from 'element-plus'
 import { readOnly } from '../api'
@@ -19,7 +19,7 @@ const query = ref(String(route.query.q || ''))
 const board = ref(false)
 const filter = ref('all')
 const server = ref('*')
-const resources = useTemplateRef('resources')
+const inventoryOpen = ref(!!query.value)
 const { data, error, loading, refresh } = useMonitorPoll(nodes.list, '服务器状态读取失败')
 const connected = computed(() => (data.value?.nodes || []).filter(n => n.state === 'online').map(n => n.id))
 const snapshots = useMonitorPoll(async signal => {
@@ -83,13 +83,12 @@ watch(() => route.query.q, q => {
   query.value = String(q || '')
   focusItems('*', 'all', false)
 })
-async function focusItems(id: string, kind = 'issue', clear = true) {
+function focusItems(id: string, kind = 'issue', clear = true) {
   board.value = false
   if (clear) query.value = ''
   server.value = id
   filter.value = kind
-  await nextTick()
-  resources.value?.scrollIntoView({ block: 'start' })
+  inventoryOpen.value = true
 }
 const partial = computed(() => servers.value.filter(s => s.online && s.report?.warnings.length))
 </script>
@@ -97,12 +96,16 @@ const partial = computed(() => servers.value.filter(s => s.online && s.report?.w
 <template>
   <div class="page fleet" :class="{ board }" @keydown.esc="board = false">
     <PageHeader title="全局总览" description="包含主面板。资源与流量汇总来自已返回数据的在线服务器。">
+      <div v-if="!board" class="segments">
+        <button :aria-pressed="!inventoryOpen" @click="inventoryOpen = false">服务器状态</button>
+        <button :aria-pressed="inventoryOpen" @click="inventoryOpen = true">资源清单</button>
+      </div>
       <router-link v-if="!readOnly && !board" to="/fleet/operations" class="link">批量运维<AppIcon name="arrow"/></router-link>
       <el-button :loading="loading || snapshots.loading.value" @click="reload"><AppIcon v-if="!loading && !snapshots.loading.value" name="refresh"/>刷新</el-button>
       <el-button type="primary" @click="board = !board"><AppIcon name="monitor"/>{{ board ? '退出大屏' : '监控大屏' }}</el-button>
     </PageHeader>
-    <p v-if="error && (data || (query && !board))" class="banner bad">{{ error }}</p>
-    <MetricStrip v-if="data && (!query || board)" :items="metrics"/>
+    <p v-if="error && (data || (inventoryOpen && !board))" class="banner bad">{{ error }}</p>
+    <MetricStrip v-if="data && (!inventoryOpen || board)" :items="metrics"/>
     <div v-if="partial.length" class="banner warn">
       <AppIcon name="alert"/>
       <details class="txt">
@@ -110,7 +113,7 @@ const partial = computed(() => servers.value.filter(s => s.online && s.report?.w
         <p v-for="s in partial" :key="s.id">{{ s.name }} · {{ s.report?.warnings.join('，') }}</p>
       </details>
     </div>
-    <section v-show="!query || board" class="panel">
+    <section v-show="!inventoryOpen || board" class="panel list-panel">
       <div class="panel-h"><h2>服务器状态</h2><button class="link" @click="focusItems('*')">查看所有异常<AppIcon name="arrow"/></button></div>
       <ListState :loading="loading && !data" :error="!data ? error : ''" @retry="reload">
         <div class="host-list">
@@ -137,7 +140,7 @@ const partial = computed(() => servers.value.filter(s => s.online && s.report?.w
         </div>
       </ListState>
     </section>
-    <section v-show="!board" ref="resources" class="panel resources">
+    <section v-show="inventoryOpen && !board" class="panel resources list-panel">
       <div class="panel-h">
         <h2>资源清单 <span class="tag">{{ shown.length }}</span></h2>
         <div class="actions">
@@ -182,9 +185,10 @@ const partial = computed(() => servers.value.filter(s => s.online && s.report?.w
 </template>
 
 <style scoped>
-.fleet.board { position: fixed; inset: 0; z-index: 2100; overflow: auto; padding: var(--pad); background: var(--canvas); align-content: start; }
+.fleet.board { position: fixed; inset: 0; z-index: 2100; overflow: hidden; padding: var(--pad); background: var(--canvas); align-content: start; }
 .banner summary { cursor: pointer; }
 .banner details p { margin-top: 6px; overflow-wrap: anywhere; }
+.list-panel > .host-list { flex: 1; min-height: 100px; overflow: auto; }
 .host-list article { display: grid; align-items: center; gap: var(--gap); padding: 15px var(--pad); grid-template-columns: minmax(150px,.85fr) minmax(260px,1.6fr) .5fr auto; }
 .host-list article + article { border-top: 1px solid var(--line); }
 .identity, .links, .today { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
@@ -196,7 +200,7 @@ const partial = computed(() => servers.value.filter(s => s.online && s.report?.w
 .links { min-width: 155px; }
 .resources { scroll-margin: 16px; }
 .resources .el-select { width: 138px; }
-.board .host-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,345px),1fr)); gap: 1px; background: var(--line); }
+.board .host-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,345px),1fr)); gap: 1px; align-content: start; background: var(--line); }
 .board .host-list article { grid-template-columns: 1fr auto; align-content: start; background: var(--surface); border: 0; }
 .board .identity, .board .usage { grid-column: 1/-1; }
 .more { margin: 15px auto; display: block; }

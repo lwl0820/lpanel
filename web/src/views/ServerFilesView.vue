@@ -5,7 +5,8 @@ import {
   ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem,
   ElInput, ElPagination, ElProgress, ElMessage, type ButtonInstance,
 } from 'element-plus'
-import { useRoute } from 'vue-router'
+import { layout } from '../theme'
+import { useRoute, useRouter } from 'vue-router'
 import { APIError } from '../api'
 import { errorText, formatBytes, formatTime } from '../format'
 import { entrySize, orderedEntries, selectionSize, type FileOrder } from '../server-files'
@@ -17,7 +18,9 @@ import PageHeader from '../components/PageHeader.vue'
 import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
-const { path } = useRoute().query
+const route = useRoute()
+const router = useRouter()
+const { path } = route.query
 const initialPath = typeof path === 'string' && path.startsWith('/') ? path : '/'
 const directory = shallowRef<ServerDirectory>()
 const pathDraft = ref<string>()
@@ -134,6 +137,9 @@ async function loadDirectory(path = directory.value?.path ?? initialPath) {
     sizes.clear()
     if (batchResult.value?.action === sizeAction) batchResult.value = undefined
     directory.value = next
+    if (layout.value === 'workbench' && changed && route.path === '/server/files') {
+      void router.replace({ query: { path: next.path === '/' ? undefined : next.path } })
+    }
     page.value = Math.min(page.value, Math.max(1, Math.ceil(matches.value.length / pageSize)))
   } catch (e) {
     loadError.value = errorText(e, '无法打开文件夹')
@@ -527,163 +533,176 @@ function menu(entry: ServerFileEntry): MenuItem[] {
     </PageHeader>
     <ToolInstallNotice feature="files" @installed="loadDirectory()"/>
 
-    <div ref="filePanel" class="panel list-panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
-      <div class="location">
-        <form v-if="pathDraft !== undefined" @submit.prevent="!busy && loadDirectory(pathDraft)" @keydown.esc="!busy && cancelPath()">
-          <el-input ref="pathInput" v-model="pathDraft" class="mono-input" aria-label="文件夹路径" placeholder="从 / 开始输入路径" :readonly="busy" autocapitalize="none" spellcheck="false" @input="directory && (loadError = '')"/>
-          <el-button native-type="submit" type="primary" :disabled="busy">跳转</el-button>
-          <el-button :disabled="busy" @click="cancelPath">取消</el-button>
-        </form>
-        <template v-else>
-          <div class="path">
-            <button class="icon-btn" :disabled="busy || !parent" aria-label="上一级" title="上一级" @click="parent && loadDirectory(parent.path)"><AppIcon name="up"/></button>
-            <button class="icon-btn" :disabled="busy" aria-label="刷新" title="刷新" @click="loadDirectory()"><AppIcon name="refresh" :class="{ spin: loading }"/></button>
-            <nav :key="directory?.path" aria-label="当前目录" class="crumbs" @click.self="!busy && editPath()">
-              <div class="trail" @click.self="!busy && editPath()">
-                <template v-for="crumb in crumbs.slice(0,-1)" :key="crumb.path">
-                  <button :disabled="busy" @click="loadDirectory(crumb.path)">{{ crumb.name }}</button>
-                  <AppIcon name="chevron"/>
-                </template>
-                <button ref="currentCrumb" aria-current="location" title="点击编辑路径" :disabled="busy" @click="editPath">{{ crumbs[crumbs.length - 1].name }}</button>
-              </div>
-            </nav>
-            <button class="icon-btn" :disabled="busy" aria-label="编辑路径" title="编辑路径" @click="editPath"><AppIcon name="edit"/></button>
+    <div class="file-workspace">
+      <nav v-if="directory" class="panel folders" aria-label="目录导航">
+        <h2>目录</h2>
+        <button v-for="crumb in crumbs" :key="crumb.path" :aria-current="crumb.path === directory.path ? 'location' : undefined"
+          :disabled="busy" :title="crumb.path" @click="loadDirectory(crumb.path)">
+          <AppIcon name="down"/><span>{{ crumb.name }}</span>
+        </button>
+        <button v-for="folder in entries.filter(e => e.kind === 'dir')" :key="folder.path" class="subfolder"
+          :disabled="busy" :title="folder.path" @click="loadDirectory(folder.path)">
+          <AppIcon name="folder"/><span>{{ folder.name }}</span>
+        </button>
+      </nav>
+      <div ref="filePanel" class="panel list-panel file-panel" tabindex="-1" @copy="copyOrCut($event, 'copy')" @cut="copyOrCut($event, 'move')" @dragover="allowFileDrop" @drop="dropFiles">
+        <div class="location">
+          <form v-if="pathDraft !== undefined" @submit.prevent="!busy && loadDirectory(pathDraft)" @keydown.esc="!busy && cancelPath()">
+            <el-input ref="pathInput" v-model="pathDraft" class="mono-input" aria-label="文件夹路径" placeholder="从 / 开始输入路径" :readonly="busy" autocapitalize="none" spellcheck="false" @input="directory && (loadError = '')"/>
+            <el-button native-type="submit" type="primary" :disabled="busy">跳转</el-button>
+            <el-button :disabled="busy" @click="cancelPath">取消</el-button>
+          </form>
+          <template v-else>
+            <div class="path">
+              <button class="icon-btn" :disabled="busy || !parent" aria-label="上一级" title="上一级" @click="parent && loadDirectory(parent.path)"><AppIcon name="up"/></button>
+              <button class="icon-btn" :disabled="busy" aria-label="刷新" title="刷新" @click="loadDirectory()"><AppIcon name="refresh" :class="{ spin: loading }"/></button>
+              <nav :key="directory?.path" aria-label="当前目录" class="crumbs" @click.self="!busy && editPath()">
+                <div class="trail" @click.self="!busy && editPath()">
+                  <template v-for="crumb in crumbs.slice(0,-1)" :key="crumb.path">
+                    <button :disabled="busy" @click="loadDirectory(crumb.path)">{{ crumb.name }}</button>
+                    <AppIcon name="chevron"/>
+                  </template>
+                  <button ref="currentCrumb" aria-current="location" title="点击编辑路径" :disabled="busy" @click="editPath">{{ crumbs[crumbs.length - 1].name }}</button>
+                </div>
+              </nav>
+              <button class="icon-btn" :disabled="busy" aria-label="编辑路径" title="编辑路径" @click="editPath"><AppIcon name="edit"/></button>
+            </div>
+          </template>
+        </div>
+        <el-alert v-if="loadError && directory" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
+        <div v-if="directory" class="file-toolbar" :class="{ selected: checkedEntries.length }" role="group" aria-label="文件操作">
+          <el-checkbox v-if="actionableEntries.length" :model-value="checkedEntries.length === actionableEntries.length"
+            :indeterminate="checkedEntries.length > 0 && checkedEntries.length < actionableEntries.length"
+            :disabled="busy" @change="checkedPaths = new Set($event ? actionableEntries.map(entry => entry.path) : [])">
+            {{ query ? '全选匹配项' : '全选' }}
+          </el-checkbox>
+          <span v-if="selectionSummary" class="selected-count" role="status">{{ selectionSummary }}</span>
+          <template v-else>
+            <span class="muted">{{ matches.length }} 项</span>
+            <span class="drop-hint">拖入文件或粘贴即可上传</span>
+          </template>
+          <FilterField v-model="query" placeholder="搜索当前目录"/>
+          <div v-if="checkedEntries.length" class="actions">
+            <el-button size="small" :disabled="busy" @click="holdEntries('copy',checkedEntries)"><AppIcon name="copy"/>复制</el-button>
+            <el-button size="small" :disabled="busy" @click="holdEntries('move',checkedEntries)"><AppIcon name="cut"/>剪切</el-button>
+            <el-button v-if="checkedFolders.length" size="small" :disabled="busy" @click="calculateSizes(checkedFolders)">计算文件夹大小</el-button>
+            <el-button size="small" :disabled="busy || checkedHasLink" @click="openCompression(checkedEntries)">压缩</el-button>
+            <el-button v-if="checkedZip" size="small" :disabled="busy" @click="openAction('extract',checkedZip.path,directory.path)">解压</el-button>
+            <el-button size="small" :disabled="busy" @click="openAttributes(checkedEntries)">修改权限和所有者</el-button>
+            <el-button size="small" type="danger" plain :disabled="busy" @click="openAction('remove',checkedEntries[0].path,'',checkedEntries)">删除</el-button>
+            <span v-if="checkedHasLink" class="muted">取消勾选链接后可压缩。</span>
           </div>
-        </template>
-      </div>
-      <el-alert v-if="loadError && directory" :title="loadError" role="alert" type="error" :closable="false" show-icon/>
-      <div v-if="directory" class="file-toolbar" :class="{ selected: checkedEntries.length }" role="group" aria-label="文件操作">
-        <el-checkbox v-if="actionableEntries.length" :model-value="checkedEntries.length === actionableEntries.length"
-          :indeterminate="checkedEntries.length > 0 && checkedEntries.length < actionableEntries.length"
-          :disabled="busy" @change="checkedPaths = new Set($event ? actionableEntries.map(entry => entry.path) : [])">
-          {{ query ? '全选匹配项' : '全选' }}
-        </el-checkbox>
-        <span v-if="selectionSummary" class="selected-count" role="status">{{ selectionSummary }}</span>
-        <template v-else>
-          <span class="muted">{{ matches.length }} 项</span>
-          <span class="drop-hint">拖入文件或粘贴即可上传</span>
-        </template>
-        <FilterField v-model="query" placeholder="搜索当前目录"/>
-        <div v-if="checkedEntries.length" class="actions">
-          <el-button size="small" :disabled="busy" @click="holdEntries('copy',checkedEntries)"><AppIcon name="copy"/>复制</el-button>
-          <el-button size="small" :disabled="busy" @click="holdEntries('move',checkedEntries)"><AppIcon name="cut"/>剪切</el-button>
-          <el-button v-if="checkedFolders.length" size="small" :disabled="busy" @click="calculateSizes(checkedFolders)">计算文件夹大小</el-button>
-          <el-button size="small" :disabled="busy || checkedHasLink" @click="openCompression(checkedEntries)">压缩</el-button>
-          <el-button v-if="checkedZip" size="small" :disabled="busy" @click="openAction('extract',checkedZip.path,directory.path)">解压</el-button>
-          <el-button size="small" :disabled="busy" @click="openAttributes(checkedEntries)">修改权限和所有者</el-button>
-          <el-button size="small" type="danger" plain :disabled="busy" @click="openAction('remove',checkedEntries[0].path,'',checkedEntries)">删除</el-button>
-          <span v-if="checkedHasLink" class="muted">取消勾选链接后可压缩。</span>
         </div>
-      </div>
-      <div v-if="clipboard" class="file-clipboard">
-        <div class="file-toolbar">
-          <button type="button" class="link" :aria-expanded="clipboardOpen" @click="clipboardOpen = !clipboardOpen">
-            <AppIcon :name="clipboardOpen ? 'down' : 'chevron'"/>{{ clipboard.action === 'copy' ? '已复制' : '已剪切' }} {{ clipboard.entries.length }} 项
-          </button>
-          <el-button size="small" type="primary" :disabled="busy" @click="pasteEntries">粘贴到此处</el-button>
-          <el-button v-if="clipboardOpen" size="small" text :disabled="busy" @click="retainClipboard([])">清空清单</el-button>
+        <div v-if="clipboard" class="file-clipboard">
+          <div class="file-toolbar">
+            <button type="button" class="link" :aria-expanded="clipboardOpen" @click="clipboardOpen = !clipboardOpen">
+              <AppIcon :name="clipboardOpen ? 'down' : 'chevron'"/>{{ clipboard.action === 'copy' ? '已复制' : '已剪切' }} {{ clipboard.entries.length }} 项
+            </button>
+            <el-button size="small" type="primary" :disabled="busy" @click="pasteEntries">粘贴到此处</el-button>
+            <el-button v-if="clipboardOpen" size="small" text :disabled="busy" @click="retainClipboard([])">清空清单</el-button>
+          </div>
+          <ul v-if="clipboardOpen" aria-label="待粘贴清单">
+            <li v-for="entry in clipboard.entries" :key="entry.path">
+              <span class="file-path">{{ entry.path.slice(0, -entry.name.length) }}<strong>{{ entry.name }}</strong></span>
+              <el-button size="small" :disabled="busy" @click="retainClipboard(clipboard.entries.filter(item => item.path !== entry.path))">移出清单</el-button>
+            </li>
+          </ul>
         </div>
-        <ul v-if="clipboardOpen" aria-label="待粘贴清单">
-          <li v-for="entry in clipboard.entries" :key="entry.path">
-            <span class="file-path">{{ entry.path.slice(0, -entry.name.length) }}<strong>{{ entry.name }}</strong></span>
-            <el-button size="small" :disabled="busy" @click="retainClipboard(clipboard.entries.filter(item => item.path !== entry.path))">移出清单</el-button>
-          </li>
-        </ul>
-      </div>
-      <p v-if="sizeProgress" class="file-size-progress file-path" role="status"><AppIcon class="spin" name="refresh"/>{{ sizeProgress }}</p>
-      <el-alert v-if="batchResult" :type="batchResult.failures.length ? 'warning' : 'success'" :role="batchResult.failures.length ? 'alert' : 'status'" show-icon @close="batchResult = undefined">
-        <template #title>
-          {{ batchResult.action }}成功 {{ batchResult.succeeded }} 项<span v-if="batchResult.failures.length">，失败 {{ batchResult.failures.length }} 项</span>
-        </template>
-        <ul v-if="batchResult.failures.length" class="file-errors">
-          <li v-for="failure in batchResult.failures" :key="failure.path"><span class="file-path">{{ failure.path }}</span>：{{ failure.reason }}</li>
-        </ul>
-      </el-alert>
-      <div v-if="uploadItems.length" class="file-uploads" role="region" aria-label="上传进度">
-        <div class="file-toolbar">
-          <strong>上传进度</strong>
-          <el-button v-if="!uploading" size="small" text @click="uploadItems = []">清除记录</el-button>
+        <p v-if="sizeProgress" class="file-size-progress file-path" role="status"><AppIcon class="spin" name="refresh"/>{{ sizeProgress }}</p>
+        <el-alert v-if="batchResult" :type="batchResult.failures.length ? 'warning' : 'success'" :role="batchResult.failures.length ? 'alert' : 'status'" show-icon @close="batchResult = undefined">
+          <template #title>
+            {{ batchResult.action }}成功 {{ batchResult.succeeded }} 项<span v-if="batchResult.failures.length">，失败 {{ batchResult.failures.length }} 项</span>
+          </template>
+          <ul v-if="batchResult.failures.length" class="file-errors">
+            <li v-for="failure in batchResult.failures" :key="failure.path"><span class="file-path">{{ failure.path }}</span>：{{ failure.reason }}</li>
+          </ul>
+        </el-alert>
+        <div v-if="uploadItems.length" class="file-uploads" role="region" aria-label="上传进度">
+          <div class="file-toolbar">
+            <strong>上传进度</strong>
+            <el-button v-if="!uploading" size="small" text @click="uploadItems = []">清除记录</el-button>
+          </div>
+          <ul>
+            <li v-for="item in uploadItems" :key="item.id">
+              <span class="file-path">{{ item.path }}</span>
+              <span v-if="item.status === 'failed'" class="file-upload-error">{{ item.error }}</span>
+              <span v-else-if="item.status === 'done'" role="status">已上传</span>
+              <span v-else-if="item.status === 'waiting'">等待上传</span>
+              <span v-else-if="item.received === item.size" role="status">正在保存</span>
+              <el-progress v-else :percentage="Math.floor(item.received * 100 / item.size)" :aria-label="`上传 ${item.path}`"/>
+            </li>
+          </ul>
         </div>
-        <ul>
-          <li v-for="item in uploadItems" :key="item.id">
-            <span class="file-path">{{ item.path }}</span>
-            <span v-if="item.status === 'failed'" class="file-upload-error">{{ item.error }}</span>
-            <span v-else-if="item.status === 'done'" role="status">已上传</span>
-            <span v-else-if="item.status === 'waiting'">等待上传</span>
-            <span v-else-if="item.received === item.size" role="status">正在保存</span>
-            <el-progress v-else :percentage="Math.floor(item.received * 100 / item.size)" :aria-label="`上传 ${item.path}`"/>
-          </li>
-        </ul>
-      </div>
-      <el-alert v-if="skippedNames > 0" :title="`有 ${skippedNames} 项因名称编码无法显示。`" type="warning" :closable="false" show-icon/>
-      <ListState :loading="!directory && !loadError" :error="directory ? '' : loadError" :empty="!matches.length" icon="folder" :title="query ? '没有匹配的文件或文件夹' : skippedNames > 0 ? '没有可显示的项目' : '文件夹为空'" @retry="loadDirectory()">
-        <div ref="tableRegion" class="tbl-wrap file-table-region" tabindex="0" role="region" aria-label="文件列表" :aria-busy="loading">
-          <table class="file-table" role="table">
-            <caption class="sr">文件列表</caption>
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col"><span class="sr">选择</span></th>
-                <th role="columnheader" scope="col" class="file-name-heading">名称</th>
+        <el-alert v-if="skippedNames > 0" :title="`有 ${skippedNames} 项因名称编码无法显示。`" type="warning" :closable="false" show-icon/>
+        <ListState :loading="!directory && !loadError" :error="directory ? '' : loadError" :empty="!matches.length" icon="folder" :title="query ? '没有匹配的文件或文件夹' : skippedNames > 0 ? '没有可显示的项目' : '文件夹为空'" @retry="loadDirectory()">
+          <div ref="tableRegion" class="tbl-wrap file-table-region" tabindex="0" role="region" aria-label="文件列表" :aria-busy="loading">
+            <table class="file-table" role="table">
+              <caption class="sr">文件列表</caption>
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th role="columnheader" scope="col"><span class="sr">选择</span></th>
+                  <th role="columnheader" scope="col" class="file-name-heading">名称</th>
 
-                <th role="columnheader" scope="col" class="file-size-heading" :aria-sort="sizeOrder.aria">
-                  <button type="button" :disabled="busy" :title="sizeOrder.title" @click="sortBySize">
-                    大小 <span aria-hidden="true">{{ sizeOrder.arrow }}</span>
-                  </button>
-                </th>
-                <th role="columnheader" scope="col">权限</th>
-                <th role="columnheader" scope="col">所有者</th>
-                <th role="columnheader" scope="col">修改时间</th>
-                <th role="columnheader" scope="col">操作</th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              <tr v-for="{ entry, size } in rows" :class="{ picked: checkedPaths.has(entry.path) }" :key="entry.path" role="row">
-                <td role="cell" class="file-checkbox">
-                  <el-checkbox v-if="entry.kind !== 'other'" :model-value="checkedPaths.has(entry.path)" :aria-label="`选择 ${entry.name}`" :disabled="busy"
-                    @change="$event ? checkedPaths.add(entry.path) : checkedPaths.delete(entry.path)"/>
-                </td>
-                <th role="rowheader" scope="row" class="file-name">
-                  <div :class="'kind-' + entry.kind">
-                    <span class="sr">{{ kindLabels[entry.kind] }}</span>
-                    <AppIcon :title="kindLabels[entry.kind]" :name="entry.kind === 'dir' ? 'folder' : entry.kind === 'link' ? 'link' : isZipFile(entry) ? 'archive' : 'log'"/>
-                    <button v-if="entry.kind === 'dir'" type="button" class="link" :disabled="busy" @click="loadDirectory(entry.path)">{{ entry.name }}</button>
-                    <button v-else-if="entry.kind === 'file'" type="button" class="link" :disabled="busy" :title="'编辑 ' + entry.name" @click="openAction('edit', entry.path)">{{ entry.name }}</button>
-                    <span v-else>{{ entry.name }}</span>
-                  </div>
-                </th>
+                  <th role="columnheader" scope="col" class="file-size-heading" :aria-sort="sizeOrder.aria">
+                    <button type="button" :disabled="busy" :title="sizeOrder.title" @click="sortBySize">
+                      大小 <span aria-hidden="true">{{ sizeOrder.arrow }}</span>
+                    </button>
+                  </th>
+                  <th role="columnheader" scope="col">权限</th>
+                  <th role="columnheader" scope="col">所有者</th>
+                  <th role="columnheader" scope="col">修改时间</th>
+                  <th role="columnheader" scope="col">操作</th>
+                </tr>
+              </thead>
+              <tbody role="rowgroup">
+                <tr v-for="{ entry, size } in rows" :class="{ picked: checkedPaths.has(entry.path) }" :key="entry.path" role="row">
+                  <td role="cell" class="file-checkbox">
+                    <el-checkbox v-if="entry.kind !== 'other'" :model-value="checkedPaths.has(entry.path)" :aria-label="`选择 ${entry.name}`" :disabled="busy"
+                      @change="$event ? checkedPaths.add(entry.path) : checkedPaths.delete(entry.path)"/>
+                  </td>
+                  <th role="rowheader" scope="row" class="file-name">
+                    <div :class="'kind-' + entry.kind">
+                      <span class="sr">{{ kindLabels[entry.kind] }}</span>
+                      <AppIcon :title="kindLabels[entry.kind]" :name="entry.kind === 'dir' ? 'folder' : entry.kind === 'link' ? 'link' : isZipFile(entry) ? 'archive' : 'log'"/>
+                      <button v-if="entry.kind === 'dir'" type="button" class="link" :disabled="busy" @click="loadDirectory(entry.path)">{{ entry.name }}</button>
+                      <button v-else-if="entry.kind === 'file'" type="button" class="link" :disabled="busy" :title="'编辑 ' + entry.name" @click="openAction('edit', entry.path)">{{ entry.name }}</button>
+                      <span v-else>{{ entry.name }}</span>
+                    </div>
+                  </th>
 
-                <td role="cell" class="num file-size">
-                  <div class="file-size-content">
-                    <details v-if="size !== undefined">
-                      <summary>{{ formatBytes(size) }}<span class="sr">，查看精确字节数</span></summary>
-                      {{ byteCount.format(size) }} 字节
-                    </details>
-                    <button v-if="entry.kind === 'dir'" type="button" class="icon-btn calculate" :disabled="busy"
-                      :title="size === undefined ? '计算大小' : '重新计算大小'" :aria-label="`计算 ${entry.name} 的大小`"
-                      @click="calculateSizes([entry])"><AppIcon name="refresh"/><span v-if="size === undefined">计算</span></button>
-                    <span v-else-if="size === undefined">—</span>
-                  </div>
-                </td>
-                <td role="cell" class="file-mode"><span class="file-attribute-label">权限 </span>{{ entry.mode || '—' }}</td>
-                <td role="cell" class="file-owner"><span class="file-attribute-label">所有者 </span>{{ entry.owner || '—' }}</td>
-                <td role="cell" class="num muted file-time">{{ formatTime(entry.modified_at) }}</td>
-                <td role="cell" class="file-actions">
-                  <span v-if="entry.kind !== 'other'" class="row-act">
-                    <button v-if="entry.kind === 'file'" type="button" class="icon-btn" title="编辑" :aria-label="`编辑 ${entry.name}`" :disabled="busy" @click="openAction('edit', entry.path)"><AppIcon name="edit"/></button>
-                    <a v-if="entry.kind === 'file'" class="icon-btn" title="下载" :href="serverFiles.downloadURL(entry.path)" :aria-label="`下载 ${entry.name}`" download><AppIcon name="download"/></a>
-                    <RowMenu :label="entry.name + ' 更多操作'" :items="menu(entry)" :disabled="busy"/>
-                  </span>
-                  <span v-else>—</span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div v-if="matches.length > pageSize" class="panel-f file-pages">
-          <span class="muted">共 {{ matches.length }} 项</span>
-          <el-pagination v-model:current-page="page" :page-size="pageSize" :total="matches.length" :pager-count="5" :disabled="busy" size="small" layout="prev, pager, next" @current-change="tableRegion?.scrollTo({ top: 0 })"/>
-        </div>
-      </ListState>
+                  <td role="cell" class="num file-size">
+                    <div class="file-size-content">
+                      <details v-if="size !== undefined">
+                        <summary>{{ formatBytes(size) }}<span class="sr">，查看精确字节数</span></summary>
+                        {{ byteCount.format(size) }} 字节
+                      </details>
+                      <button v-if="entry.kind === 'dir'" type="button" class="icon-btn calculate" :disabled="busy"
+                        :title="size === undefined ? '计算大小' : '重新计算大小'" :aria-label="`计算 ${entry.name} 的大小`"
+                        @click="calculateSizes([entry])"><AppIcon name="refresh"/><span v-if="size === undefined">计算</span></button>
+                      <span v-else-if="size === undefined">—</span>
+                    </div>
+                  </td>
+                  <td role="cell" class="file-mode"><span class="file-attribute-label">权限 </span>{{ entry.mode || '—' }}</td>
+                  <td role="cell" class="file-owner"><span class="file-attribute-label">所有者 </span>{{ entry.owner || '—' }}</td>
+                  <td role="cell" class="num muted file-time">{{ formatTime(entry.modified_at) }}</td>
+                  <td role="cell" class="file-actions">
+                    <span v-if="entry.kind !== 'other'" class="row-act">
+                      <button v-if="entry.kind === 'file'" type="button" class="icon-btn" title="编辑" :aria-label="`编辑 ${entry.name}`" :disabled="busy" @click="openAction('edit', entry.path)"><AppIcon name="edit"/></button>
+                      <a v-if="entry.kind === 'file'" class="icon-btn" title="下载" :href="serverFiles.downloadURL(entry.path)" :aria-label="`下载 ${entry.name}`" download><AppIcon name="download"/></a>
+                      <RowMenu :label="entry.name + ' 更多操作'" :items="menu(entry)" :disabled="busy"/>
+                    </span>
+                    <span v-else>—</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div v-if="matches.length > pageSize" class="panel-f file-pages">
+            <span class="muted">共 {{ matches.length }} 项</span>
+            <el-pagination v-model:current-page="page" :page-size="pageSize" :total="matches.length" :pager-count="5" :disabled="busy" size="small" layout="prev, pager, next" @current-change="tableRegion?.scrollTo({ top: 0 })"/>
+          </div>
+        </ListState>
+      </div>
     </div>
   </div>
 
@@ -735,7 +754,16 @@ function menu(entry: ServerFileEntry): MenuItem[] {
 </template>
 
 <style scoped>
-.file-panel { outline-offset: 4px; }
+.file-workspace { flex: 1; min-height: 0; display: flex; gap: var(--gap); }
+.file-panel { outline-offset: 4px; flex: 1; overflow: auto; }
+.folders { flex: 0 0 clamp(170px,15vw,260px); overflow: auto; padding: 12px 8px; }
+.folders h2 { padding: 0 8px 10px; }
+.folders button { width: 100%; text-align: left; display: flex; align-items: center; gap: 8px; border-radius: 6px; padding: 8px; }
+.folders button:hover { background: var(--wash); }
+.folders button[aria-current] { color: var(--accent); background: var(--tint); font-weight: 600; }
+.folders span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.folders .subfolder { padding-left: 20px; }
+@media(max-width:1180px) { .folders { display: none; } }
 .location, .path, .location form, .crumbs, .file-toolbar, .file-name div, .file-size-content, .file-size-progress {
   display: flex; gap: 10px; align-items: center; min-width: 0;
 }
@@ -822,9 +850,6 @@ tbody tr.picked :is(td,th) { background: var(--selected); }
   .file-owner { text-align: right; }
   .file-toolbar .actions { margin-left: 0; }
 }
-@media(max-width:820px) {
-  .file-table-region { max-height: max(440px,calc(100dvh - 340px)); }
-}
 @media(max-width:620px) {
   .wide-label, .drop-hint, .file-actions button[title="编辑"] { display: none; }
   .location { padding: 8px; }
@@ -841,7 +866,6 @@ tbody tr.picked :is(td,th) { background: var(--selected); }
     grid-template-areas: "check name name buttons" ". mode owner owner" ". size time time";
     gap: 0 4px; padding: 5px 10px 7px;
   }
-  .file-table-region { max-height: max(392px,calc(100dvh - 280px)); }
   .file-size-content { justify-content: flex-start; flex-wrap: wrap; gap: 0; }
   .file-size-content .calculate { padding: 0; height: 32px; }
   .file-mode, .file-time, .file-owner { line-height: 1.7; }

@@ -58,7 +58,7 @@ const host = window.location.host
 
 <style scoped>
 .theme { position: absolute; right: 24px; top: 24px; z-index: 1; }
-.login { min-height: 100dvh; display: grid; grid-template-columns: 53fr 47fr; background: var(--surface); }
+.login { height: 100dvh; display: grid; grid-template: minmax(0,1fr) / 53fr 47fr; background: var(--surface); }
 .drawing {
   display: grid; place-items: center; position: relative; overflow: hidden;
   background: radial-gradient(ellipse at 48% 39%, #f6fffa, transparent 58%), linear-gradient(138deg,#e7f5ef,#d3ece4);
@@ -73,7 +73,7 @@ const host = window.location.host
 :global(html.dark .login .drawing) { background: radial-gradient(ellipse at center, #214c47, #122825 80%); }
 :global(html.dark .login .stack) { filter: brightness(.86); }
 .drawing .brand { position: absolute; top: 44px; left: 7%; }
-.login-body { display: grid; place-items: center; padding: 48px 9%; }
+.login-body { display: grid; grid-template-columns: minmax(0,1fr); place-items: center; padding: 48px 9%; overflow: auto; }
 .login-form { width: min(100%,380px); --el-component-size: 48px; }
 h1 { font-size: 32px; font-weight: 650; letter-spacing: -.8px; }
 .host { display: flex; gap: 8px; align-items: center; margin: 10px 0 36px; color: var(--muted); overflow-wrap: anywhere; }
@@ -83,13 +83,9 @@ label { display: block; margin: 22px 0 9px; font-weight: 600; }
 .login-form .el-button { width: 100%; margin-top: 32px; font-size: 16px; height: 50px; }
 .captcha-line { display: flex; gap: 12px; }
 .captcha-line img { display: block; max-width: min(35vw, 158px); border-radius: 6px; }
-@media(min-width: 821px) {
-  .login { height: 100dvh; grid-template-rows: minmax(0,1fr); }
-  .login-body { overflow: auto; }
-}
 @media(max-width: 820px) {
   .theme { right: 12px; top: 10px; }
-  .login { grid-template-columns: minmax(0,1fr); place-content: center; justify-items: center; padding: 52px 7% 32px; background: linear-gradient(var(--tint), var(--surface) 46vh); }
+  .login { grid-template: auto minmax(0,auto) / minmax(0,1fr); place-content: center; justify-items: center; padding: 52px 7% 32px; background: linear-gradient(var(--tint), var(--surface) 46vh); }
   .drawing, .login-body { width: min(100%,380px); padding: 0; }
   .drawing { display: flex; justify-content: space-between; height: clamp(90px,17vh,150px); background: none; margin-bottom: 20px; }
   :global(html.dark .login .drawing) { background: none; }

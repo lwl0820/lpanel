@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { layout } from '../theme'
+import { useRoute, useRouter } from 'vue-router'
 import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElSwitch } from 'element-plus'
 import { bindingMessages, domains } from '../domain-api'
 import { errorText, formatBytes } from '../format'
@@ -25,9 +26,16 @@ const actionLabels = { start: '启动', stop: '停止', restart: '重启' }
 
 const entries = ref<Program[]>([])
 const route = useRoute()
+const router = useRouter()
 const selectedId = ref('')
+const programList = useTemplateRef('programList')
+
 const current = computed(() => entries.value.find(item => item.id === selectedId.value))
 const loading = ref(true)
+watch([selectedId, loading], async () => {
+  await nextTick()
+  programList.value?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 const listError = ref('')
 const dependencyError = ref('')
 const detailError = ref('')
@@ -75,6 +83,7 @@ const metrics = computed(() => {
 function selectProgram(id: string) {
   if (id === selectedId.value) return
   selectedId.value = id
+  if (layout.value === 'workbench' && route.path === '/programs') void router.replace({ query: { id: id || undefined } })
   tab.value = 'logs'
 }
 
@@ -315,8 +324,15 @@ async function bindingDone(result: BindResult) {
 
     <div class="programs" :class="{ panel: loading || listError || !entries.length }">
       <ListState :loading="loading" :error="listError" :empty="!entries.length" icon="terminal" title="还没有程序" description="创建程序后，上传程序文件并设置启动方式。" @retry="load">
-        <div v-if="current" class="page">
-          <section class="panel">
+        <div v-if="current" class="program-layout">
+          <nav ref="programList" class="panel program-list" aria-label="程序列表">
+            <button v-for="item in entries" :key="item.id" :title="item.name" :aria-pressed="current.id === item.id" @click="selectProgram(item.id)">
+              <span class="dot" :class="statuses[item.status].color"/>
+              <span class="program-name">{{ item.name }}</span>
+              <span class="program-state">{{ statuses[item.status].label }}<template v-if="item.pid"> · {{ item.pid }}</template></span>
+            </button>
+          </nav>
+          <section class="panel runtime">
             <div class="panel-h">
               <div class="program-picker">
                 <el-select :model-value="current.id" filterable aria-label="切换程序" @update:model-value="selectProgram">
@@ -366,7 +382,7 @@ async function bindingDone(result: BindResult) {
               <p v-if="runtimeError && runtimeError !== current.status_message && runtimeError !== dependencyError" class="program-feedback" role="status">{{ runtimeError }}</p>
             </div>
           </section>
-          <section class="panel">
+          <section class="panel inspector">
             <div class="panel-h">
               <div class="segments">
                 <button :aria-pressed="tab === 'logs'" @click="tab = 'logs'">运行日志</button>
@@ -440,33 +456,78 @@ async function bindingDone(result: BindResult) {
 .choice { justify-content: space-between; }
 .identity { flex-wrap: wrap; justify-content: space-between; }
 .resource-heading b { font-size: 17px; }
-.program-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 22px 0 14px; gap: 12px; }
-.program-metrics div { background: var(--wash); border-radius: 12px; padding: 16px; }
+.program-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); margin: 12px 0; gap: 12px; }
+.program-metrics div { background: var(--wash); border-radius: 8px; padding: 8px 12px; }
 dt, .ports-row { color: var(--muted); font-size: 13px; }
-dd { font-size: 21px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+dd { font-size: 18px; color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .ports-row { flex-wrap: wrap; }
 .ports-row .tag { padding: 6px 9px; overflow-wrap: anywhere; }
 .ports-row .tag:hover { background: var(--el-color-primary-light-8); }
 .ports-row span:last-child { margin-left: auto; }
 .program-feedback { margin-top: 12px; overflow-wrap: anywhere; }
-.program-log { border-radius: 0 0 var(--radius) var(--radius); min-height: 220px; height: 34vh; padding: var(--pad); }
+.program-log { border-radius: 0 0 var(--radius) var(--radius); padding: var(--pad); min-height: 0; max-height: none; flex: 1; background: #101b28; }
 .program-settings { max-width: 760px; }
 .program-settings .el-button { margin-top: 14px; }
 .program-dialog-path { background: var(--wash); padding: 12px; margin-top: 12px; border-radius: 8px; }
 summary { cursor: pointer; }
-@media(min-width:821px) {
-  .programs:not(.panel) { display: contents; }
-  .programs > .page { display: flex; flex-direction: column; min-height: 0; flex: 1; }
-  .programs section { min-height: 0; overflow: auto; }
-  .programs section:first-child { flex: none; max-height: 55%; }
-  .programs section:last-child, .logs { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .programs .panel-h { flex: none; }
-  .programs section:last-child .panel-b { overflow: auto; }
-  .program-log { min-height: 0; height: auto; max-height: none; flex: 1; }
+.programs:not(.panel) { display: flex; flex: 1; min-height: 0; container-type: size; }
+.program-layout {
+  display: grid; grid-template: 'list runtime' minmax(0,max-content) 'list inspector' minmax(0,1fr) / clamp(185px,18vw,310px) minmax(0,1fr);
+  flex: 1; min-height: 0; gap: var(--gap);
+}
+.program-list { grid-area: list; overflow: auto; }
+.program-list button { width: 100%; display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; text-align: left; gap: 1px 10px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.program-list button:hover { background: var(--wash); }
+.program-list [aria-pressed=true] { background: var(--tint); color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.program-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.program-state { grid-column: 2; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.dot { border-radius: 50%; background: var(--tone); width: 7px; height: 7px; }
+.runtime { grid-area: runtime; overflow: auto; max-height: 40dvh; }
+.runtime .panel-b { padding-block: 10px; }
+.inspector { grid-area: inspector; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.inspector .panel-h { flex: none; padding-block: 8px; }
+.inspector .panel-b { overflow: auto; }
+.logs { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.logs .banner { max-height: 50%; overflow: auto; }
+[data-layout=tasks] .program-list button { padding-block: 15px; }
+[data-layout=tasks] .program-log,[data-layout=top] .program-log { color: var(--ink); background: var(--surface); line-height: 1.9; }
+[data-layout=workbench] .program-metrics div { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+[data-layout=workbench] dd { font: 14px var(--mono); }
+@media(min-width:981px) and (min-height:610px) {
+  [data-layout=top] .program-layout { grid-template: 'list list' auto 'inspector runtime' minmax(0,1fr) / minmax(0,1fr) clamp(300px,25vw,420px); }
+  [data-layout=top] .runtime { max-height: none; }
+  [data-layout=top] .program-metrics { grid-template-columns: 1fr 1fr; }
+  [data-layout=top] .program-picker { flex-basis: 100%; }
+  [data-layout=tree] .program-layout { grid-template: 'list' auto 'runtime' minmax(0,max-content) 'inspector' minmax(0,1fr) / minmax(0,1fr); }
+  :is([data-layout=top],[data-layout=tree]) .program-list { display: flex; }
+  :is([data-layout=top],[data-layout=tree]) .program-list button { width: auto; min-width: 145px; max-width: 240px; flex: 0 0 auto; border-bottom: 0; border-right: 1px solid var(--line); }
+  :is([data-layout=top],[data-layout=tree]) .program-list button[aria-pressed=true] { box-shadow: inset 0 -3px var(--accent); }
+  [data-layout=tree] .program-state { display: none; }
+}
+@media(max-width:980px) {
+  .program-layout { grid-template: 'runtime' minmax(0,max-content) 'inspector' minmax(0,1fr) / minmax(0,1fr); }
+  .program-list { display: none; }
+  .program-picker { flex: 1 1 210px; }
+  .program-metrics { gap: 6px; margin-block: 8px; }
+}
+@media(max-height:700px) {
+  .runtime { max-height: 33dvh; }
+  .program-list button { padding-block: 7px; }
 }
 @media(max-width:680px) {
   .program-metrics { grid-template-columns: 1fr 1fr; }
-  .program-metrics div { padding: 12px; }
-  dd { font-size: 18px; }
+  .program-metrics div { padding: 5px 10px; display: flex; justify-content: space-between; flex-wrap: wrap; }
+  dd { font-size: 14px; }
+}
+/* 横屏或展开工作台底栏后，日志与运行信息并排显示。 */
+@container (width >= 550px) and (height < 480px) {
+  [data-layout] .program-layout { grid-template: 'list inspector runtime' minmax(0,1fr) / clamp(176px,16vw,280px) minmax(0,1fr) clamp(300px,27vw,450px); }
+  [data-layout] .program-list { display: block; }
+  [data-layout] .runtime { max-height: none; }
+  .program-metrics { grid-template-columns: 1fr 1fr; gap: 6px; }
+}
+@container (550px <= width < 940px) and (height < 480px) {
+  [data-layout] .program-layout { grid-template: 'inspector runtime' minmax(0,1fr) / minmax(0,1fr) 46%; }
+  [data-layout] .program-list { display: none; }
 }
 </style>
