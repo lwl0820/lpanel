@@ -1,4 +1,4 @@
-import { effectScope, nextTick, ref } from 'vue'
+import { effectScope, nextTick } from 'vue'
 import { expect, test, vi } from 'vitest'
 import { useMonitorPoll } from './useMonitorPoll'
 
@@ -44,21 +44,6 @@ test('节点切换后，旧清单的返回值不会覆盖新清单', async () =>
     finish('旧清单')
     await nextTick()
     expect(poll.data.value).toBe('新清单')
-  } finally {
-    scope.stop()
-  }
-})
-
-test('按需加载节点列表时，首次打开菜单前不请求', async () => {
-  const scope = effectScope()
-  try {
-    const read = vi.fn().mockResolvedValue([])
-    const paused = ref(true)
-    scope.run(() => useMonitorPoll(read, '读取失败', 5000, paused))
-    expect(read).not.toHaveBeenCalled()
-    paused.value = false
-    await nextTick()
-    expect(read).toHaveBeenCalledTimes(1)
   } finally {
     scope.stop()
   }

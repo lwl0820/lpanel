@@ -5,8 +5,7 @@ import {
   ElAlert, ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem,
   ElInput, ElPagination, ElProgress, ElMessage, type ButtonInstance,
 } from 'element-plus'
-import { layout } from '../theme'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { APIError } from '../api'
 import { errorText, formatBytes, formatTime } from '../format'
 import { entrySize, orderedEntries, selectionSize, type FileOrder } from '../server-files'
@@ -18,9 +17,7 @@ import PageHeader from '../components/PageHeader.vue'
 import ToolInstallNotice from '../components/ToolInstallNotice.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
-const route = useRoute()
-const router = useRouter()
-const { path } = route.query
+const { path } = useRoute().query
 const initialPath = typeof path === 'string' && path.startsWith('/') ? path : '/'
 const directory = shallowRef<ServerDirectory>()
 const pathDraft = ref<string>()
@@ -137,9 +134,6 @@ async function loadDirectory(path = directory.value?.path ?? initialPath) {
     sizes.clear()
     if (batchResult.value?.action === sizeAction) batchResult.value = undefined
     directory.value = next
-    if (layout.value === 'workbench' && changed && route.path === '/server/files') {
-      void router.replace({ query: { path: next.path === '/' ? undefined : next.path } })
-    }
     page.value = Math.min(page.value, Math.max(1, Math.ceil(matches.value.length / pageSize)))
   } catch (e) {
     loadError.value = errorText(e, '无法打开文件夹')

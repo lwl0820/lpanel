@@ -9,20 +9,21 @@ web/src/
 ├── main.ts              按需导入 Element Plus 样式，初始化主题、路由和应用
 ├── App.vue              会话、登录、验证码、中文语言包、路由视图和页面标题
 ├── router.ts            路由与页面标题，配有 router.test.ts
-├── navigation.ts         五种布局共用的导航分组、页面和搜索关键词
-├── layout.css             各布局的配色、间距与窄屏样式
+├── navigation.ts         侧栏分组、页面和搜索关键词
+├── layout.css             工作区和页面的自适应排版
 ├── style.css            深浅配色、Element Plus 变量映射、公共布局与控件样式
 ├── theme.ts             读取浏览器外观偏好并切换主题
 ├── api.ts               request()、auth、Operation 类型
 ├── *-api.ts             按后端模块封装：projects-api、sites-api、domain-api、upgrade-api
 ├── operation.ts         waitOperation() 轮询（纯函数，有测试）
 ├── useOperation.ts      页面内长操作状态，基于 waitOperation
+├── useNodeList.ts       工作区与各页面共用的节点清单和刷新方法
 ├── useMonitorPoll.ts    主机用量、磁盘和进程的实时轮询
 ├── cert.ts              证书状态、剩余天数、概览待处理事项（纯函数，有测试）
 ├── format.ts            时间 / 日期 / 错误文字（纯函数，有测试）
 ├── icons.ts             AppIcon 使用的 SVG 路径
 ├── components/          登录、工作区导航、监控图表、资源操作、设置面板等组件
-└── views/               各路由页面，包括概览、应用与网站、主机配置和面板设置
+└── views/               各路由页面，包括概览、应用与数据、网站与域名、主机配置和面板设置
 ```
 
 ## 模块组织

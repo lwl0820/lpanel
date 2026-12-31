@@ -2,9 +2,9 @@
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElSelect, type ButtonInstance } from 'element-plus'
-import { nodeHome, nodes, type NodeAction, type NodeResult, type PanelNode } from '../nodes-api'
+import { isRegisteredNode, nodeHome, nodes, type NodeAction, type NodeResult, type PanelNode } from '../nodes-api'
 import { errorText, formatTime } from '../format'
-import { useMonitorPoll } from '../useMonitorPoll'
+import { useNodeList } from '../useNodeList'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
 import ListState from '../components/ListState.vue'
@@ -13,7 +13,7 @@ import NodeUsage from '../components/NodeUsage.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RowMenu, { type MenuItem } from '../components/RowMenu.vue'
 
-const { data, error, loading, refresh } = useMonitorPoll(nodes.list, '读取节点失败')
+const { data, error, loading, refresh } = useNodeList()
 const router = useRouter()
 function openFleet(action: 'upgrade' | 'task') {
   void router.push({ path: '/fleet/operations', query: { action, targets: targets.value.map(item => item.id).join(',') } })
@@ -42,11 +42,10 @@ async function saveNode() {
     busy.value = false
   }
 }
-const pending = (item: PanelNode) => item.state === 'pending' || item.state === 'expired'
 const visible = computed(() => {
   const term = query.value.trim().toLowerCase()
   return items.value.filter(item =>
-    (filter.value === 'all' || filter.value === item.state || (filter.value === 'pending' && pending(item))) &&
+    (filter.value === 'all' || filter.value === item.state || (filter.value === 'pending' && !isRegisteredNode(item))) &&
     (!group.value || item.group === group.value) &&
     [item.name, item.hostname, item.address, item.group, item.tags, item.note].some(value => value.toLowerCase().includes(term)),
   )
@@ -88,7 +87,7 @@ function menu(item: PanelNode): MenuItem[] {
     form.value = { id, name, group, tags, note }
     editOpen.value = true
   } }]
-  if (!pending(item)) {
+  if (isRegisteredNode(item)) {
     actions.push({ label: '升级节点', icon: 'up', disabled: item.state !== 'online' || item.upgrade?.status === 'running', onSelect: () => ask('upgrade', [item]) })
   }
   actions.push({ label: '删除节点', icon: 'trash', danger: true, onSelect: () => ask('delete', [item]) })
@@ -209,7 +208,7 @@ const outcome = computed(() => results.value.map(result => {
                 <td>
                   <div class="row-act">
                     <a v-if="node.state === 'online'" class="link" :href="nodeHome(node.id)">进入管理<AppIcon name="arrow"/></a>
-                    <button v-else-if="pending(node)" class="link" @click="install(node)">重新生成命令</button>
+                    <button v-else-if="!isRegisteredNode(node)" class="link" @click="install(node)">重新生成命令</button>
                     <RowMenu :items="menu(node)" :disabled="busy" :label="node.name + ' 的更多操作'"/>
                   </div>
                 </td>

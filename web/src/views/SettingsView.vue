@@ -5,14 +5,13 @@ import { useRoute, useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import ToolInstallNotice from '../components/ToolInstallNotice.vue'
-import AppearancePanel from '../components/AppearancePanel.vue'
 import AccessPanel from '../components/AccessPanel.vue'
 import MCPPanel from '../components/MCPPanel.vue'
 import UpgradePanel from '../components/UpgradePanel.vue'
 const route = useRoute()
 const router = useRouter()
 const tab = computed({
-  get: () => route.query.tab === 'appearance' || route.query.tab === 'upgrade' || route.query.tab === 'mcp' ? route.query.tab : 'access',
+  get: () => route.query.tab === 'upgrade' || route.query.tab === 'mcp' ? route.query.tab : 'access',
   set: (value: string | number) => {
     void router.replace({ query: { ...route.query, tab: value === 'access' ? undefined : String(value) } })
   },
@@ -26,10 +25,6 @@ const tab = computed({
       <el-tab-pane name="access" lazy>
         <template #label><AppIcon name="lock"/>访问设置</template>
         <AccessPanel/>
-      </el-tab-pane>
-      <el-tab-pane name="appearance" lazy>
-        <template #label><AppIcon name="overview"/>界面风格</template>
-        <AppearancePanel/>
       </el-tab-pane>
       <el-tab-pane name="mcp" lazy>
         <template #label><AppIcon name="key"/>MCP 接入</template>

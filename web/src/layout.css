@@ -1,58 +1,4 @@
-/* 外观变量也供挂载在工作区外的菜单、弹窗和图表使用。 */
-html[data-layout] {
-  --pad: clamp(14px,1.4vw,24px);
-  --gap: clamp(10px,1.55vh,18px);
-  --radius: 11px;
-  --el-color-primary-dark-2: color-mix(in srgb,var(--accent),#000 15%);
-  --el-color-primary-light-3: color-mix(in srgb,var(--accent),var(--surface) 14%);
-  --el-color-primary-light-5: color-mix(in srgb,var(--accent),var(--surface) 44%);
-  --el-color-primary-light-7: color-mix(in srgb,var(--accent),var(--surface) 69%);
-  --el-color-primary-light-8: color-mix(in srgb,var(--accent),var(--surface) 81%);
-  --el-border-color: color-mix(in srgb,var(--line),var(--secondary) 12%);
-  --el-border-color-lighter: color-mix(in srgb,var(--line),var(--surface) 26%);
-  --el-border-color-hover: var(--muted);
-  --tint: color-mix(in srgb,var(--accent) 11%,var(--surface));
-  --selected: color-mix(in srgb,var(--accent) 6%,var(--surface));
-  --summary-start: var(--selected);
-  --summary-end: var(--tint);
-  --summary-text: var(--ink);
-  --soft: color-mix(in srgb,var(--line) 58%,var(--surface));
-  --wash: color-mix(in srgb,var(--canvas) 65%,var(--surface));
-}
-html[data-layout=sidebar] {
-  --accent: #285bce; --cpu: #356be0; --ram: #079c93;
-  --canvas: #f2f5fa; --ink: #192943; --text: #354764; --line: #dfe5ef; --secondary: #4c607e; --muted: #61718a;
-}
-html[data-layout=top] { --radius: 14px; }
-html[data-layout=workbench] {
-  --radius: 5px; --gap: 8px; --pad: 14px; --el-border-radius-base: 5px;
-  --canvas: #edf2f6; --ink: #152337; --line: #d9e2ec; --accent: #026f73; --cpu: #0a8c94; --ram: #7761db;
-}
-html[data-layout=tree] {
-  --radius: 9px; --accent: #684acc; --cpu: #7558dc; --ram: #1388ae;
-  --canvas: #f4f3fa; --ink: #282440; --text: #443f5c; --secondary: #5b5672; --muted: #6e6982; --line: #e5e3ef;
-}
-html[data-layout=tasks] {
-  --radius: 7px; --accent: #b34425; --cpu: #cd5635; --ram: #22786f;
-  --canvas: #f5f3ed; --surface: #fffefa; --ink: #322e2a; --text: #433c34; --secondary: #60584e; --muted: #72695f; --line: #e3dfd6;
-}
-html.dark[data-layout=sidebar], html.dark[data-layout=workbench] {
-  --canvas: #0e131c; --surface: #151d28; --ink: #e3ebf5; --text: #cbd7e9; --secondary: #afc1d9; --muted: #96a6b9; --line: #2a3646;
-  --accent: #8ab2ff; --cpu: #7caaff; --ram: #62dbcf;
-}
-html.dark[data-layout=workbench] { --accent: #63dacf; --cpu: #63dacf; --ram: #a8a1fa; }
-html.dark[data-layout=tree] {
-  --canvas: #161420; --surface: #211e30; --ink: #f3eefd; --text: #dbd6ea; --secondary: #c6bddb; --muted: #ada5c1; --line: #39334e;
-  --accent: #b8a8ff; --cpu: #b8a8ff; --ram: #5bc9ef;
-}
-html.dark[data-layout=tasks] {
-  --canvas: #191613; --surface: #24201c; --ink: #f9f2e9; --text: #e8ded5; --secondary: #c6b9ae; --muted: #b1a49a; --line: #423830;
-  --accent: #ff9e7e; --cpu: #ff9574; --ram: #65dbbf;
-}
-html[data-layout] .logo path { fill: var(--accent); }
-html[data-layout] .logo path:nth-child(2) { opacity: .72; }
-:focus-visible { outline-color: var(--accent); }
-.workspace :is(.nav-scroll,.subnav,.categories,.panel,.scroll-region,.tbl-wrap,.table-scroll,.el-tabs__content) {
+.workspace :is(.nav-scroll,.panel,.scroll-region,.tbl-wrap,.table-scroll,.el-tabs__content) {
   scrollbar-width: thin; scrollbar-color: color-mix(in srgb,var(--muted) 43%,transparent) transparent;
 }
 .workspace .page-head { min-height: 38px; gap: 8px 14px; margin: 0; }
@@ -62,17 +8,10 @@ html[data-layout] .logo path:nth-child(2) { opacity: .72; }
 .workspace :is(.panel-h,.page-head) > * { min-width: 0; }
 .workspace .actions { max-width: 100%; }
 .workspace .strip .metric { padding-block: 12px; }
-.workbench .panel-h, .workbench .panel-f { padding-block: 8px; }
-.workbench h1 { font-size: 20px; }
-.workbench .el-button:not(.is-circle,.is-round) { border-radius: 5px; }
-.tasks .el-button--primary:not(.is-link,.is-text,.is-plain,.is-disabled) { --el-button-bg-color: var(--ink); --el-button-border-color: var(--ink); }
 @media(min-width:821px) {
-  .workbench { --el-component-size: 34px; }
   .workspace td { padding-block: 12px; }
-  .workbench td { padding-block: 8px; }
 }
 @media(max-width:820px) {
-  html[data-layout] { --pad: 12px; --gap: 10px; --el-component-size: 39px; --el-component-size-small: 33px; }
   .workspace h1 { font-size: 20px; }
   .workspace .page-head { gap: 6px; }
   .workspace .page-head .actions { gap: 6px; }
@@ -85,7 +24,7 @@ html[data-layout] .logo path:nth-child(2) { opacity: .72; }
   .workspace .strip .metric p { margin-top: 0; font-size: 12px; }
 }
 @media(max-height:500px) {
-  html[data-layout] { --gap: 6px; --pad: 10px; --el-component-size: 32px; }
+  :root, html.dark { --gap: 6px; --pad: 10px; --el-component-size: 32px; }
   .workspace .page > .strip { max-height: 24%; }
   .workspace .strip .metric { padding-block: 4px; }
   .workspace .strip .metric p { display: none; }

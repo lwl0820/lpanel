@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { ElAlert, ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage } from 'element-plus'
-import { nodeHome, nodes, type NodeCommand, type PanelNode } from '../nodes-api'
+import { isRegisteredNode, nodeHome, nodes, type NodeCommand, type PanelNode } from '../nodes-api'
 import { errorText, formatTime } from '../format'
 import AppIcon from './AppIcon.vue'
 
@@ -11,7 +11,7 @@ const emit = defineEmits<{ issued: [] }>()
 const name = ref('')
 const origin = ref('')
 const command = ref<NodeCommand>()
-const registered = computed(() => props.items.find(n => n.id === command.value?.id && (n.state === 'online' || n.state === 'offline')))
+const registered = computed(() => props.items.find(n => n.id === command.value?.id && isRegisteredNode(n)))
 const saving = ref(false)
 const error = ref('')
 const code = useTemplateRef('code')

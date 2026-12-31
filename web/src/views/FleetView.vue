@@ -5,7 +5,8 @@ import { ElButton, ElOption, ElSelect } from 'element-plus'
 import { readOnly } from '../api'
 import { errorText, formatBytes, formatTime } from '../format'
 import { linkedResource, resourceKinds, resourcePath, serverURL, transferURL, withHubAlerts, type Inventory, type Resource } from '../inventory'
-import { nodes, nodeRequest } from '../nodes-api'
+import { nodeRequest } from '../nodes-api'
+import { useNodeList } from '../useNodeList'
 import { useMonitorPoll } from '../useMonitorPoll'
 import AppIcon from '../components/AppIcon.vue'
 import FilterField from '../components/FilterField.vue'
@@ -20,8 +21,8 @@ const board = ref(false)
 const filter = ref('all')
 const server = ref('*')
 const inventoryOpen = ref(!!query.value)
-const { data, error, loading, refresh } = useMonitorPoll(nodes.list, '服务器状态读取失败')
-const connected = computed(() => (data.value?.nodes || []).filter(n => n.state === 'online').map(n => n.id))
+const { data, agents, servers: hosts, error, loading, refresh } = useNodeList()
+const connected = computed(() => agents.value.filter(n => n.state === 'online').map(n => n.id))
 const snapshots = useMonitorPoll(async signal => {
   const entries = await Promise.all(['', ...connected.value].map(async (id): Promise<[string, Inventory]> => {
     try {
@@ -37,9 +38,7 @@ watch(() => connected.value.join(), snapshots.refresh)
 function reload() { refresh(); snapshots.refresh() }
 const servers = computed(() => {
   if (!data.value) return []
-  const local = { ...data.value.local, id: '', name: '主面板', state: 'online', group: '', tags: '', address: '' }
-  const agents = data.value.nodes.filter(n => ['online','offline'].includes(n.state))
-  return [local, ...agents].map(node => {
+  return hosts.value.map(node => {
     const online = node.state === 'online'
     const report = online ? snapshots.data.value?.get(node.id) : undefined
     const alerts = snapshots.data.value?.get('')?.remote_alerts?.[node.id]

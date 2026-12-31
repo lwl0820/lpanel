@@ -76,7 +76,6 @@ const counters = computed(() => {
 @media(min-width:600px) and (max-height:540px) {
   .breakdown { flex-direction: row; }
 }
-.stage:has(.dock.open) .breakdown { flex-direction: row; }
 .chart { display: flex; gap: 12px; margin: 28px var(--pad) 48px; height: clamp(120px,19vh,205px); font-size: 12px; color: var(--muted); }
 .scale { display: flex; flex-direction: column; justify-content: space-between; align-items: end; margin-block: -9px; }
 .bars { flex: 1; display: flex; border-block: 1px solid var(--line); background: linear-gradient(to bottom,transparent calc(50% - .5px),var(--line) 50%,transparent calc(50% + .5px)); }

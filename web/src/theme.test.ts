@@ -1,41 +1,24 @@
 import { effectScope, nextTick } from 'vue'
 import { expect, test, vi } from 'vitest'
-import { darkMode, initTheme, layout, selectLayout, toggleTheme } from './theme'
+import { darkMode, initTheme, toggleTheme } from './theme'
 
-test('切换工作台保留原明暗偏好，刷新后恢复布局和工作台自己的选择', async () => {
-  const saved = new Map([['lpanel-theme', 'light']])
-  const root = { dataset: { layout: '' }, classList: { toggle: vi.fn() } }
+test('只读取通用明暗偏好，切换后同步到页面和本地存储', async () => {
+  const root = { classList: { toggle: vi.fn() } }
+  const localStorage = { getItem: vi.fn(() => 'light'), setItem: vi.fn() }
   vi.stubGlobal('document', { documentElement: root, querySelector: () => null })
-  vi.stubGlobal('window', {
-    localStorage: { getItem: (key: string) => saved.get(key), setItem: (key: string, value: string) => saved.set(key, value) },
-    matchMedia: () => ({ matches: true }),
-  })
+  vi.stubGlobal('window', { localStorage, matchMedia: () => ({ matches: true }) })
   const scope = effectScope()
   try {
     scope.run(initTheme)
-    expect(layout.value).toBe('sidebar')
+    expect(localStorage.getItem.mock.calls).toEqual([['lpanel-theme']])
     expect(darkMode.value).toBe(false)
-    selectLayout('workbench')
+    toggleTheme()
     await nextTick()
-    expect(root.dataset.layout).toBe('workbench')
-    expect(darkMode.value).toBe(true)
-    toggleTheme()
-    selectLayout('tree')
-    expect(darkMode.value).toBe(false)
-    toggleTheme()
-    selectLayout('workbench')
-    expect(darkMode.value).toBe(false)
-    scope.stop()
-    layout.value = 'sidebar'
-    darkMode.value = true
-    const reload = effectScope()
-    reload.run(initTheme)
-    reload.stop()
-    expect(layout.value).toBe('workbench')
-    expect(darkMode.value).toBe(false)
-    expect(saved.get('lpanel-theme')).toBe('dark')
+    expect(root.classList.toggle).toHaveBeenLastCalledWith('dark', true)
+    expect(localStorage.setItem).toHaveBeenCalledWith('lpanel-theme', 'dark')
   } finally {
     scope.stop()
+    darkMode.value = false
     vi.unstubAllGlobals()
   }
 })

@@ -30,6 +30,7 @@ export interface NodeResult {
 }
 
 export const activeNode = shallowRef<PanelNode>()
+export const isRegisteredNode = (node: Pick<PanelNode, 'state'>) => node.state === 'online' || node.state === 'offline'
 export const nodeHome = (id: string) => `/node/${id}/`
 export function nodeRequest<T>(id: string, path: string, options?: RequestInit) {
   return hubRequest<T>(id ? `/nodes/${id}/proxy${path}` : path, options)

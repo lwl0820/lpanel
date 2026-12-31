@@ -1,10 +1,11 @@
 import { ref, shallowRef, watch } from 'vue'
 import { errorText } from './format'
 
-export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string, interval = 5000, paused = ref(false)) {
+export function useMonitorPoll<T>(read: (signal: AbortSignal) => Promise<T>, fallback: string, interval = 5000) {
   const data = shallowRef<T>()
   const error = ref('')
   const loading = ref(true)
+  const paused = ref(false)
   const revision = ref(0)
 
   watch([paused, revision], ([stopped], _, onCleanup) => {

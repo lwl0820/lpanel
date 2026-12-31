@@ -10,9 +10,8 @@
 ## 公共组件
 | 组件 | 用途 |
 | --- | --- |
-| `WorkspaceShell` | 五种工作区布局、节点切换、手机菜单、页面搜索和快捷键 Ctrl / ⌘ K |
-| `AppearancePanel` | 设置页和只读成员共用的布局、明暗选择 |
-| `WorkbenchDock` | 多标签工作台底部的终端与日志 |
+| `WorkspaceShell` | 分组侧栏、多节点树、手机菜单、页面搜索和快捷键 Ctrl / ⌘ K |
+| `NodeSwitcher` | 多节点时在顶栏切换服务器，标明离线状态 |
 | `ThemeButton` | 在登录页和工作区顶栏切换深浅色 |
 | `PageHeader` | 页面标题和说明，按钮放默认插槽 |
 | `FilterField` | 通过 `v-model` 绑定搜索词，Esc 清空 |
@@ -45,9 +44,9 @@ if (await track(op, `部署 ${item.name}`, `${item.name} 部署完成`)) await l
 - 删除、解除绑定先用危险操作确认。容器项目删除使用含文件清理选项的对话框，默认焦点落在「取消」。只需文字确认时使用 `ElMessageBox.confirm`，确认按钮 `confirmButtonClass: 'el-button--danger'`。
 
 ## 样式
-工作区占满视口。路由根节点使用 `.page`，标题下方的列表、图表、表单等组件自行滚动。长表格优先使用 `.list-panel` 和 `.tbl-wrap`，卡片集合使用 `.scroll-region`。检查窄屏、低高度窗口及工作台底栏展开后的可用空间。
+工作区占满视口。路由根节点使用 `.page`，标题下方的列表、图表、表单等组件自行滚动。长表格优先使用 `.list-panel` 和 `.tbl-wrap`，卡片集合使用 `.scroll-region`。检查单机和多节点下的窄屏及低高度窗口，确保服务器与工具列表在侧栏内滚动。
 
-颜色和尺寸取自 `style.css` 中 `:root` 的变量，`html.dark` 覆盖深色配色。`layout.css` 按 `html[data-layout]` 调整主题和间距。Element Plus 的变量映射到同一组值。调整页面时同时检查两种主题下的文字、操作按钮、弹窗与状态提示。图表使用相同的颜色变量，主题变化时重新绘制。
+颜色和尺寸取自 `style.css` 中 `:root` 的变量，`html.dark` 覆盖深色配色。`layout.css` 约束工作区和页面在不同窗口尺寸下的排版。Element Plus 的变量映射到同一组值。调整页面时同时检查两种主题下的文字、操作按钮、弹窗与状态提示。图表使用相同的颜色变量，主题变化时重新绘制。
 
 ## 无障碍
 只有图标的按钮要加 `aria-label`（和 `title`）。进行中的区域用 `role="status"`，错误用 `role="alert"`。菜单和对话框关闭后焦点回到触发按钮（Element Plus 默认如此）。

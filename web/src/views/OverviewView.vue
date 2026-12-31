@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { layout } from '../theme'
-import { pages } from '../navigation'
-import { activeNode, currentHost } from '../nodes-api'
 import { readOnly } from '../api'
 import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import { projects, type Project } from '../projects-api'
@@ -27,8 +24,7 @@ import MonitorDisks from '../components/MonitorDisks.vue'
 import HostInfo from '../components/HostInfo.vue'
 
 const detail = ref('主机信息')
-const mobileTab = ref(!readOnly.value && layout.value === 'tasks' ? '待处理' : '资源趋势')
-const shortcuts = ['/programs','/server/files','/backups','/domains','/logs','/tasks'].map(path => pages.find(p => p.to === path)!)
+const mobileTab = ref('资源趋势')
 const { data: summary, error: summaryError } = useMonitorPoll(serverMonitor.summary, '暂时无法读取主机用量')
 interface Data { projects: Project[]; sites: Site[]; bindings: Binding[]; access: Access; upgrade: UpgradeState }
 const data = ref<Data | null>(null)
@@ -72,7 +68,7 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 
 <template>
   <div class="page home">
-    <PageHeader :title="layout === 'tasks' ? '今日巡检' : layout === 'tree' ? activeNode?.name || currentHost() || '单机概览' : '单机概览'">
+    <PageHeader title="单机概览">
       <router-link v-if="readOnly" class="link" to="/fleet">查看全部节点<AppIcon name="arrow"/></router-link>
       <template v-else>
         <span v-if="summary && !summaryError" class="sample-time">采样于 {{ formatSampleTime(summary.at) }}</span>
@@ -139,14 +135,6 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
           </section>
         </template>
       </ListState>
-      <section v-if="!readOnly && (layout === 'tasks' || layout === 'top')" class="panel shortcuts">
-        <h2>常用操作</h2>
-        <nav>
-          <router-link v-for="item in shortcuts" :key="item.to" :to="item.to">
-            <AppIcon :name="item.icon"/>{{ item.label }}<AppIcon name="chevron"/>
-          </router-link>
-        </nav>
-      </section>
       <section class="panel details">
         <div class="segments">
           <button v-for="name in readOnly ? ['主机信息','磁盘空间'] : ['主机信息','磁盘空间','面板访问']" :key="name" :aria-pressed="detail === name" @click="detail = name">{{ name }}</button>
@@ -193,44 +181,10 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
 .todos { grid-area: todos; }
 .services { grid-area: services; display: flex; flex-direction: column; }
 .services > div:last-child { display: grid; grid-template-columns: repeat(3,1fr); align-items: center; flex: 1; padding-block: 8px; }
-.shortcuts { grid-area: shortcuts; padding: 12px var(--pad); }
-.shortcuts nav { display: flex; flex-wrap: wrap; margin-top: 10px; gap: 8px; }
-.shortcuts a { flex: 1; padding: 7px; border: 1px solid var(--line); border-radius: 7px; white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); }
-.shortcuts a:hover { background: var(--tint); color: var(--accent); }
-.shortcuts a .icon:first-child { color: var(--accent); }
-.shortcuts a .icon:last-child { display: none; margin-left: auto; }
 .dashboard > :deep(.state) { grid-area: services; min-height: 0; padding: 10px; }
 @container (width >= 810px) and (height > 550px) {
-  [data-layout=top] .dashboard {
-    grid-template: 'summary summary' auto 'history todos' minmax(0,1fr) 'history services' minmax(0,1fr) 'history details' minmax(0,.65fr) 'shortcuts details' minmax(0,.7fr) / minmax(0,2.8fr) minmax(320px,1fr);
-  }
-  [data-layout=top] .services > div:last-child { grid-template-columns: 1fr; }
-  [data-layout=top] .services > div:last-child a { display: flex; align-items: center; justify-content: space-between; border: 0; }
-  [data-layout=top] .services strong { font-size: 18px; }
-  [data-layout=top] .services .muted { display: none; }
-  [data-layout=tree] .dashboard {
-    grid-template: 'history summary' minmax(0,1.55fr) 'services todos' minmax(0,1fr) 'details details' minmax(0,.8fr) / minmax(0,1.5fr) minmax(320px,1fr);
-  }
-  [data-layout=tree] .dashboard:not(.viewer) .summary :deep(.metrics) { grid-template-columns: 1fr 1fr; height: 100%; }
-  [data-layout=tree] .summary :deep(.metric) { padding: 10px; }
-  [data-layout=tree] .summary :deep(.spark) { width: 28%; }
-  [data-layout=tree] .details { flex-direction: row; }
-  [data-layout=tree] .details .segments { flex-direction: column; align-self: start; margin: 8px; }
-  [data-layout=tree] .details :deep(.host-info) { display: flex; }
-  [data-layout=tree] .details :deep(.host-id) { border: 0; flex: 0 0 32%; }
-  [data-layout=tree] .details :deep(.host-body) { flex-direction: row; align-items: center; gap: 24px; }
-  [data-layout=tree] .details :deep(.host-body > div:last-child) { flex: 1; min-width: 165px; }
-  [data-layout=tasks] .dashboard {
-    grid-template: 'todos summary' auto 'shortcuts history' minmax(0,1fr) 'details services' minmax(0,.55fr) / minmax(310px,1fr) minmax(0,2.4fr);
-  }
-  [data-layout=tasks] .todos { max-height: 20vh; }
-  [data-layout=tasks] .task { padding-block: 6px; }
-  [data-layout=tasks] .shortcuts { display: flex; flex-direction: column; }
-  [data-layout=tasks] .shortcuts nav { flex: 1; flex-direction: column; flex-wrap: nowrap; gap: 0; }
-  [data-layout=tasks] .shortcuts a { justify-content: start; padding: 5px 10px; border-width: 0 0 1px; border-radius: 0; }
-  [data-layout=tasks] .shortcuts a .icon:last-child { display: block; }
-  [data-layout] .dashboard.viewer { grid-template: 'summary summary' auto 'history details' minmax(0,1fr) / minmax(0,2fr) minmax(310px,1fr); }
-  [data-layout] .dashboard:has(.expanded) { grid-template: 'history' minmax(0,1fr) / 1fr; }
+  .dashboard.viewer { grid-template: 'summary summary' auto 'history details' minmax(0,1fr) / minmax(0,2fr) minmax(310px,1fr); }
+  .dashboard:has(.expanded) { grid-template: 'history' minmax(0,1fr) / 1fr; }
   .dashboard:has(.expanded) > :not(.history) { display: none; }
 }
 @container (width < 810px) or (height <= 550px) {
@@ -240,7 +194,7 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
   .dashboard > * { flex: 1; }
   .dashboard .summary { flex: none; max-height: 42%; }
   .summary :deep(.metrics) { height: auto; }
-  .dashboard .shortcuts, .dashboard[data-tab="资源趋势"] > :not(.summary,.history),
+  .dashboard[data-tab="资源趋势"] > :not(.summary,.history),
   .dashboard[data-tab="待处理"] > :not(.todos,.state), .dashboard[data-tab="托管资源"] > :not(.services,.state),
   .dashboard[data-tab="主机信息"] > :not(.details), .dashboard:has(.expanded) > .summary { display: none; }
 }
@@ -250,9 +204,11 @@ async function certificateDone({ binding, operation }: CertificateRequestResult)
   .summary :deep(.metrics) { grid-template-columns: repeat(2,minmax(0,1fr)); min-height: 100%; }
   .summary :deep(.metric) { padding: 8px 10px; }
   .summary :deep(.spark), .summary :deep(.track) { width: 25%; }
-  .summary :deep(.gauge) { display: none; }
 }
 @container (height <= 405px) {
+  .dashboard :deep(.history) { padding-block: 6px; }
+  .dashboard :deep(.history > .trend) { min-height: 175px; }
+  .dashboard :deep(.history > .trend figcaption) { min-height: 22px; margin-bottom: 6px; }
   .summary :deep(.reading p) { display: none; }
   .summary :deep(.metric) { padding-block: 4px; }
   .summary :deep(.metric strong) { font-size: 19px; margin-block: 2px; }
@@ -276,19 +232,13 @@ dt { color: var(--muted); font-size: 13px; }
   .dashboard .panel-h { padding-block: 10px; }
   .dashboard .task .sub { margin-top: 0; font-size: 12px; }
   .dashboard .task b { font-size: 13px; }
-  [data-layout=tasks] .details :deep(.host-id), [data-layout=top] .details :deep(.host-id) { display: flex; padding-block: 6px; }
   .dashboard .services > div:last-child a { padding-inline: 14px; }
-  [data-layout=top] .services > div:last-child a + a { border: 0; }
 }
 @media(max-height:800px) and (min-width:1001px) {
   .dashboard .panel-h { padding-block: 7px; }
   .dashboard .task { padding-block: 6px; }
   .dashboard .services strong { font-size: 20px; }
-  [data-layout=top] .todos .task { padding-block: 5px; }
-  [data-layout=top] .todos .task p.sub { display: none; }
-  [data-layout=top] .dashboard .services strong { font-size: 15px; }
   .dashboard .task .sub:not(.danger) { font-size: 11px; }
-  [data-layout=tasks] .task p.sub { display: none; }
   .details :deep(.host-id),.details :deep(.host-body) { padding-block: 6px; }
   .details :deep(.host-body) { gap: 4px; }
   .details :deep(.host-id > div) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }

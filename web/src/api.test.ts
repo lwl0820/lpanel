@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { APIError, auth, canVisit, readOnly, request } from './api'
+import { isRegisteredNode } from './nodes-api'
 afterEach(() => vi.unstubAllGlobals())
 test('只读账号可看汇总和管理自身安全，禁止进入运维、日志、文件和终端', () => {
   readOnly.value = true
@@ -65,6 +66,11 @@ test('Nginx HTML 错误页保留 HTTP 状态并显示中文', async () => {
 test('网络中断转换为中文错误', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
   await expect(request('/auth/me')).rejects.toEqual(new APIError(0, 'network_error', '无法连接服务器，请检查网络后重试'))
+})
+
+test('服务器列表保留离线节点，待接入和过期命令不触发多节点导航', () => {
+  const items = [{ state: 'pending' }, { state: 'expired' }, { state: 'offline' }, { state: 'online' }] as const
+  expect(items.filter(isRegisteredNode).map(n => n.state)).toEqual(['offline', 'online'])
 })
 
 test('进入从节点后，业务请求、附件和日志都随节点切换，登录和节点列表仍由主面板处理', async () => {

@@ -48,13 +48,6 @@ watch(levels, values => {
         <strong v-else>{{ formatPercent(card.value).slice(0,-1) }}<small>%</small></strong>
         <p>{{ card.detail }}</p>
       </div>
-      <div v-if="card.value !== null" class="gauge" aria-hidden="true">
-        <svg viewBox="0 0 84 84">
-          <circle cx="42" cy="42" r="37" stroke="currentColor" stroke-opacity=".12"/>
-          <circle v-if="levels[i]" cx="42" cy="42" r="37" pathLength="100" transform="rotate(-90 42 42)" stroke="currentColor" stroke-linecap="round" :stroke-dasharray="levels[i] + ' 100'"/>
-        </svg>
-        <AppIcon :name="card.icon"/>
-      </div>
       <svg v-if="card.value !== null && recent.length > 1" class="spark" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <polyline :points="recent.map((sample,k) => k * 100 / (recent.length-1) + ',' + (100-sample[i])).join(' ')" vector-effect="non-scaling-stroke"/>
       </svg>
@@ -76,18 +69,6 @@ p { font-size: 12px; color: var(--muted); }
 .track { position: absolute; right: 7%; top: 49%; width: 30%; height: 5px; border-radius: 5px; background: var(--soft); overflow: hidden; margin-left: auto; }
 .track div { background: var(--meter); height: 100%; border-radius: inherit; }
 .spark + .track { display: none; }
-.gauge { position: relative; flex: none; width: clamp(48px,5vw,81px); color: var(--meter); display: none; place-items: center; }
-.gauge > svg:first-child { width: 100%; fill: none; stroke-width: 7; }
-.gauge .icon { position: absolute; width: 34%; height: 34%; }
-[data-layout=top] .gauge { display: grid; order: -1; }
-[data-layout=top] .spark,[data-layout=top] .track,[data-layout=top] h2 .icon, [data-layout=tasks] .spark { display: none; }
-[data-layout=tasks] .track { position: static; display: block; width: 100%; margin-top: 6px; }
-[data-layout=tasks] .metric { display: flex; flex-direction: column; align-items: stretch; gap: 4px; justify-content: center; }
-[data-layout=tasks] strong { font-family: Georgia,serif; font-weight: 500; }
-:is([data-layout=top],[data-layout=tasks],[data-layout=workbench]) .metrics { background: var(--surface); gap: 0; border: 1px solid var(--line); border-radius: var(--radius); }
-:is([data-layout=top],[data-layout=tasks],[data-layout=workbench]) .metric { border: 0; border-radius: inherit; box-shadow: none; }
-:is([data-layout=top],[data-layout=tasks],[data-layout=workbench]) .metric + .metric { border-radius: 0; border-left: 1px solid var(--line); }
-[data-layout=workbench] strong { font-family: var(--mono); }
 @media(max-height:800px) and (min-width:701px) {
   .metric { padding-block: 8px; }
   strong { font-size: 24px; margin-block: 2px; }
@@ -95,10 +76,9 @@ p { font-size: 12px; color: var(--muted); }
 @media(max-width:1200px) {
   .metric { gap: 7px; padding: 10px 12px; }
   .spark,.track { width: 26%; }
-  .gauge { width: 44px; }
 }
 @media(max-width:960px) {
-  [data-layout=top] .gauge,.spark,.track { display: none; }
+  .spark,.track { display: none; }
   .metric h2 { font-size: 12px; }
 }
 @media(max-width:700px) {
@@ -107,6 +87,5 @@ p { font-size: 12px; color: var(--muted); }
   .reading { width: 100%; }
   strong { margin: 3px 0 0; font-size: 20px; }
   p { font-size: 11px; }
-  :is([data-layout=top],[data-layout=tasks],[data-layout=workbench]) .metric:nth-child(3) { border-left: none; }
 }
 </style>

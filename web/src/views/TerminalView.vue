@@ -1,19 +1,18 @@
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, onMounted, ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElButton, ElDialog, ElForm, ElFormItem, ElOption, ElSelect } from 'element-plus'
 import { nodeID } from '../api'
-import { nodeRequest, nodes, type DockerContainer } from '../nodes-api'
+import { nodeRequest, type DockerContainer } from '../nodes-api'
 import { errorText } from '../format'
-import { useMonitorPoll } from '../useMonitorPoll'
+import { useNodeList } from '../useNodeList'
 import AppIcon from '../components/AppIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
 import TerminalPane from '../components/TerminalPane.vue'
 
 interface Session { id: number; node: string; container: string; name: string; shell: string; status: string }
 const route = useRoute()
-const { data, error, paused } = useMonitorPoll(nodes.list, '读取节点失败')
-const servers = computed(() => [{ id: '', name: '主面板', state: 'online' }, ...(data.value?.nodes ?? [])])
+const { servers, error } = useNodeList()
 const serverName = (id: string) => servers.value.find(item => item.id === id)?.name || id
 const tabs = ref<Session[]>([])
 const active = ref(0)
@@ -55,22 +54,11 @@ function close(i: number) {
   const [removed] = tabs.value.splice(i, 1)
   if (removed.id === active.value) active.value = tabs.value[Math.min(i, tabs.value.length - 1)]?.id || 0
 }
-onDeactivated(() => { paused.value = true })
-onActivated(() => {
-  paused.value = false
-  if (route.query.container && route.query.container !== container.value) {
-    const existing = tabs.value.find(tab => tab.node === nodeID && tab.container === route.query.container)
-    if (existing) active.value = existing.id
-    else openTarget()
-  }
-})
-onMounted(openTarget)
-function openTarget() {
-  node.value = nodeID
+onMounted(() => {
   container.value = String(route.query.container || '')
   shell.value = container.value ? 'sh' : 'bash'
   openSession(String(route.query.name || ''))
-}
+})
 </script>
 
 <template>

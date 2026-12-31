@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from 'vue'
 import { formatPercent, formatTime } from '../format'
-import { darkMode, layout } from '../theme'
+import { darkMode } from '../theme'
 import type { MonitorRange } from '../server-monitor-api'
 
 const props = defineProps<{
@@ -63,7 +63,7 @@ watch(canvas, (element, _, onCleanup) => {
   observer.observe(element)
   onCleanup(() => observer.disconnect())
 })
-watch([canvas, width, () => props.range, () => props.series, darkMode, layout, chartHeight], ([element, w]) => {
+watch([canvas, width, () => props.range, () => props.series, darkMode, chartHeight], ([element, w]) => {
   const height = chartHeight.value
   if (!element || !w || !height) return
   const ctx = element.getContext('2d')

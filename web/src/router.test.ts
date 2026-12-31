@@ -67,7 +67,7 @@ test('DNS 设置可从独立地址打开', async () => {
   expect(pageTitle(route)).toBe('DNS 设置 · LPanel')
 })
 
-test('所有业务路由在五种布局共用的导航中各有一个入口', () => {
+test('所有业务路由在导航分组中各有一个入口', () => {
   const paths = createAppRouter(createMemoryHistory()).getRoutes().filter(r => r.meta.title).map(r => r.path)
   expect(groups.flatMap(g => g.links.map(l => l.to)).sort()).toEqual(paths.sort())
 })

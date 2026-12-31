@@ -4,11 +4,10 @@ import { useRoute } from 'vue-router'
 import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElOption, ElSelect } from 'element-plus'
 import { nodeID, request } from '../api'
 import { backups, sourceKinds, storageKinds, type BackupPlan, type BackupRecord, type BackupStorage } from '../backup-api'
-import { nodes } from '../nodes-api'
+import { useNodeList } from '../useNodeList'
 import { errorText, formatBytes, formatUnix, formatTime } from '../format'
 import { confirmAction, useResource } from '../useResource'
 import { useOperation } from '../useOperation'
-import { useMonitorPoll } from '../useMonitorPoll'
 import AppIcon from '../components/AppIcon.vue'
 import BackupSourceFields from '../components/BackupSourceFields.vue'
 import ListState from '../components/ListState.vue'
@@ -18,8 +17,7 @@ import PageHeader from '../components/PageHeader.vue'
 const route = useRoute()
 const { data, loading, error, run, saving, reload } = useResource(backups.list)
 const { operation, label, track, busy } = useOperation(id => request('/operations/' + id))
-const servers = useMonitorPoll(nodes.list, '读取节点失败')
-const agents = computed(() => servers.data.value?.nodes.filter(n => ['online','offline'].includes(n.state)) ?? [])
+const { agents } = useNodeList()
 const tab = ref('备份计划')
 const planOpen = ref(false)
 const storageOpen = ref(false)

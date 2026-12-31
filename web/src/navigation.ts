@@ -50,7 +50,6 @@ export const groups: NavGroup[] = [
 ]
 export const pages: NavItem[] = [
   ...groups.flatMap(group => group.links),
-  { to: '/settings?tab=appearance', label: '界面风格', icon: 'overview', keywords: '外观 布局 主题 深色 浅色' },
   { to: '/settings?tab=mcp', label: 'MCP 接入', icon: 'key', keywords: '令牌 token' },
   { to: '/settings?tab=upgrade', label: '面板升级', icon: 'up', keywords: '版本 更新' },
 ]

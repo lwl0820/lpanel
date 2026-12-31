@@ -5,9 +5,9 @@ import { ElButton, ElDialog, ElForm, ElFormItem, ElInput, ElMessage, ElOption, E
 import { sourceKinds, type BackupOptions } from '../backup-api'
 import { engines, type DatabaseServer } from '../database-api'
 import { fleet, fleetActions, type FleetPreview, type FleetRequest } from '../fleet-api'
-import { nodeRequest, nodes } from '../nodes-api'
+import { nodeRequest } from '../nodes-api'
 import { errorText, formatBytes } from '../format'
-import { useMonitorPoll } from '../useMonitorPoll'
+import { useNodeList } from '../useNodeList'
 import AppIcon from '../components/AppIcon.vue'
 import BackupSourceFields from '../components/BackupSourceFields.vue'
 import FilterField from '../components/FilterField.vue'
@@ -16,11 +16,7 @@ import PageHeader from '../components/PageHeader.vue'
 import TaskActionFields from '../components/TaskActionFields.vue'
 
 const route = useRoute()
-const { data, error, refresh } = useMonitorPoll(nodes.list, '读取节点失败')
-const servers = computed(() => [
-  { id: '', name: '主面板', hostname: data.value?.local.hostname || '', address: '', state: 'online', group: '', tags: '', note: '' },
-  ...(data.value?.nodes.filter(n => n.state === 'online' || n.state === 'offline') || []),
-])
+const { servers, error, refresh } = useNodeList()
 const nameOf = (id: string) => servers.value.find(s => s.id === id)?.name || '未知节点'
 const kind = String(route.query.kind || 'site')
 const action = String(route.query.action || 'transfer')

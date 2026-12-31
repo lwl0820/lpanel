@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
-import { layout } from '../theme'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ElButton, ElCheckbox, ElDialog, ElForm, ElFormItem, ElInput, ElOption, ElSelect, ElMessage, ElSwitch } from 'element-plus'
 import { bindingMessages, domains } from '../domain-api'
 import { errorText, formatBytes } from '../format'
@@ -26,7 +25,6 @@ const actionLabels = { start: '启动', stop: '停止', restart: '重启' }
 
 const entries = ref<Program[]>([])
 const route = useRoute()
-const router = useRouter()
 const selectedId = ref('')
 const programList = useTemplateRef('programList')
 
@@ -83,7 +81,6 @@ const metrics = computed(() => {
 function selectProgram(id: string) {
   if (id === selectedId.value) return
   selectedId.value = id
-  if (layout.value === 'workbench' && route.path === '/programs') void router.replace({ query: { id: id || undefined } })
   tab.value = 'logs'
 }
 
@@ -489,21 +486,6 @@ summary { cursor: pointer; }
 .inspector .panel-b { overflow: auto; }
 .logs { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .logs .banner { max-height: 50%; overflow: auto; }
-[data-layout=tasks] .program-list button { padding-block: 15px; }
-[data-layout=tasks] .program-log,[data-layout=top] .program-log { color: var(--ink); background: var(--surface); line-height: 1.9; }
-[data-layout=workbench] .program-metrics div { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-[data-layout=workbench] dd { font: 14px var(--mono); }
-@media(min-width:981px) and (min-height:610px) {
-  [data-layout=top] .program-layout { grid-template: 'list list' auto 'inspector runtime' minmax(0,1fr) / minmax(0,1fr) clamp(300px,25vw,420px); }
-  [data-layout=top] .runtime { max-height: none; }
-  [data-layout=top] .program-metrics { grid-template-columns: 1fr 1fr; }
-  [data-layout=top] .program-picker { flex-basis: 100%; }
-  [data-layout=tree] .program-layout { grid-template: 'list' auto 'runtime' minmax(0,max-content) 'inspector' minmax(0,1fr) / minmax(0,1fr); }
-  :is([data-layout=top],[data-layout=tree]) .program-list { display: flex; }
-  :is([data-layout=top],[data-layout=tree]) .program-list button { width: auto; min-width: 145px; max-width: 240px; flex: 0 0 auto; border-bottom: 0; border-right: 1px solid var(--line); }
-  :is([data-layout=top],[data-layout=tree]) .program-list button[aria-pressed=true] { box-shadow: inset 0 -3px var(--accent); }
-  [data-layout=tree] .program-state { display: none; }
-}
 @media(max-width:980px) {
   .program-layout { grid-template: 'runtime' minmax(0,max-content) 'inspector' minmax(0,1fr) / minmax(0,1fr); }
   .program-list { display: none; }
@@ -519,15 +501,15 @@ summary { cursor: pointer; }
   .program-metrics div { padding: 5px 10px; display: flex; justify-content: space-between; flex-wrap: wrap; }
   dd { font-size: 14px; }
 }
-/* 横屏或展开工作台底栏后，日志与运行信息并排显示。 */
+/* 横屏高度有限时，日志与运行信息并排显示。 */
 @container (width >= 550px) and (height < 480px) {
-  [data-layout] .program-layout { grid-template: 'list inspector runtime' minmax(0,1fr) / clamp(176px,16vw,280px) minmax(0,1fr) clamp(300px,27vw,450px); }
-  [data-layout] .program-list { display: block; }
-  [data-layout] .runtime { max-height: none; }
+  .program-layout { grid-template: 'list inspector runtime' minmax(0,1fr) / clamp(176px,16vw,280px) minmax(0,1fr) clamp(300px,27vw,450px); }
+  .program-list { display: block; }
+  .runtime { max-height: none; }
   .program-metrics { grid-template-columns: 1fr 1fr; gap: 6px; }
 }
 @container (550px <= width < 940px) and (height < 480px) {
-  [data-layout] .program-layout { grid-template: 'inspector runtime' minmax(0,1fr) / minmax(0,1fr) 46%; }
-  [data-layout] .program-list { display: none; }
+  .program-layout { grid-template: 'inspector runtime' minmax(0,1fr) / minmax(0,1fr) 46%; }
+  .program-list { display: none; }
 }
 </style>
